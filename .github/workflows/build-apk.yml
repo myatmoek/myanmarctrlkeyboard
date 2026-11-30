@@ -16,7 +16,7 @@ jobs:
           gradle-version: '8.7'
       - name: Unzip and Build APK
         run: |
-          unzip -o MyanmarCtrlKeyboard-Android-Project.zip
+          unzip -o MyanmarCtrlKeyboard-v3.zip
           gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
