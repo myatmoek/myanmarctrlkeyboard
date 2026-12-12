@@ -15,13 +15,17 @@ import android.view.inputmethod.EditorInfo
  * Myanmar Unicode IME.
  *
  * Typing order (မြန်မာစာရေးနည်း): သဝေထိုး (ေ) ကို ဗျည်းရှေ့က
- * အရင်ရိုက်လို့ရတယ် — ေ+က=ကေ, ေ+က+ျ=ကျေ, ေ+က+ြ+ာ=ကြော,
- * ေ+မ+ွ+ှ+း=မွှေး. [MyanmarComposer] holds the syllable as
- * composing text and stores it in correct Unicode logical order:
- * consonant (+္+stacked) -> medials (ျ ြ ွ ှ) -> ေ -> vowel signs
- * -> asat/kinzi -> tones. Consonant-first typing (က+ေ) also works.
- * Stacked (ပါဌ်ဆင့်): က + ္ + က = က္က. Kinzi: မ+င+်+္+ဂ+လ+ာ
- * = မင်္ဂလာ.
+ * အရင်ရိုက်လို့ရတယ် — ေ+က=ကေ, ေ+က+ြ+ာ=ကြော, ေ+မ+ွ+ှ+း=မွှေး,
+ * ေ+မ+ာ+င+်=မောင်, ပ+ြ+င+်+ေ+ပ+း=ပြင်ပေး, မ+ြ+တ+်=မြတ်,
+ * အ+ံ+ု=အုံ. [MyanmarComposer] is syllable-aware: a consonant
+ * followed by ် is the final of the current syllable, ေ after a
+ * final+asat syllable starts the next syllable, and ံ typed
+ * before ု is stored after it. It holds the segment as composing
+ * text (no early commit splitting a syllable) and stores correct
+ * Unicode logical order: onset (+္+stacked / kinzi) -> medials
+ * (ျ ြ ွ ှ) -> ေ -> vowel signs -> ံ -> final + ် -> tones (့ း).
+ * Consonant-first typing (က+ေ) also works. Stacked (ပါဌ်ဆင့်):
+ * က + ္ + က = က္က. Kinzi: မ+င+်+္+ဂ+လ+ာ = မင်္ဂလာ.
  */
 class MyanmarImeService : InputMethodService(), KeyboardListener {
 

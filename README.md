@@ -59,9 +59,17 @@ no voice typing.
 | ေ + သ + ာ + က + ြ + ာ | သောကြာ |
 | ေ + မ + ေ + မ | မေမေ |
 | က + ေ (ဗျည်းအရင်) | ကေ |
+| ေ + မ + ာ + င + ် | မောင် |
+| ပ + ြ + င + ် + ေ + ပ + း | ပြင်ပေး |
+| မ + ြ + တ + ် | မြတ် |
+| အ + ံ + ု | အုံ |
+| အ + ံ + ု + း | အုံး |
+| ေ + က + ာ + င + ် | ကောင် |
 
-- Stored order: consonant (+ **္** + stacked) → medials
-  (ျ ြ ွ ှ) → **ေ** → vowel signs → asat/kinzi → tones (ံ ့ း)
+- Stored order: onset (+ **္** + stacked / kinzi) → medials
+  (ျ ြ ွ ှ) → **ေ** → vowel signs → **ံ** → final consonant + **်**
+  → tones (့ း). ံ ကို ု ရှေ့က ရိုက်ရင်လည်း (အ+ံ+ု) သိမ်းတဲ့အခါ
+  အ+ု+ံ အစဉ်မှန် ဖြစ်သွားပါတယ်။
 - Stacked (ပါဌ်ဆင့်): က + **္** + က = **က္က**
   (္ is Shift/long-press of ်)
 - Kinzi (ကင်းစီး): မ + င + ် + ္ + ဂ + လ + ာ = **မင်္ဂလာ**
@@ -72,6 +80,26 @@ no voice typing.
   pending syllable first, in correct Unicode order.
 
 ## Changelog
+
+### 2026-12-12 second fix (မောင် / ပြင်ပေး)
+- User စမ်းပြီး ပထမနှစ်တန်း မှားနေတယ်လို့ ပြောတဲ့ sequences
+  ပြင်ပြီး: **ေ+မ+ာ+င+်=မောင်**, **ပ+ြ+င+်+ေ+ပ+း=ပြင်ပေး**,
+  **မ+ြ+တ+်=မြတ်**, **အ+ံ+ု=အုံ** (အ+ံ+ု+း=အုံး)။
+- Root causes: (1) အသတ်ဗျည်း (င/တ + ်) ကို syllable အသစ်
+  onset လို့ မှားယူပြီး syllable ကို စောစော commit ခွဲထုတ်နေတာ၊
+  (2) အသတ်နဲ့ ဆုံးတဲ့ syllable (ပြင်) နောက်က ေ ကို အဲ့ဒီ
+  syllable ထဲ မှားထည့်မိပြီး င+ေ+် ဖြစ်သွားတာ။
+- Fix: `MyanmarComposer` ကို syllable-aware parser အဖြစ်
+  ပြန်ရေးပြီး — ဗျည်း+် ဆိုရင် လက်ရှိ syllable ရဲ့ final,
+  final+် နောက်က ေ ဆိုရင် နောက် syllable အစ, ံ ကို ု နောက်မှာ
+  သိမ်း, segment တစ်ခုလုံးကို composing အဖြစ် ထားပြီး
+  space/၊/။ မှ commit လုပ်တယ် (syllable မခွဲတော့ဘူး)။
+- Tests: `MyanmarComposerTest.kt` — အရင် 16 ခုအပါအဝင်
+  **36/36 PASS** (kotlinc standalone, exact codepoints စစ်ပြီး:
+  မောင် U+1019 U+1031 U+102C U+1004 U+103A,
+  ပြင်ပေး U+1015 U+103C U+1004 U+103A U+1015 U+1031 U+1038)။
+  Main Kotlin sources compile clean against android-35
+  `android.jar` (pre-existing vibrator deprecation warning ပဲ)။
 
 ### 2026-12-12 fix
 - **သဝေထိုး ရှေ့ကရိုက်မရတာ ပြင်**: new `MyanmarComposer.kt`

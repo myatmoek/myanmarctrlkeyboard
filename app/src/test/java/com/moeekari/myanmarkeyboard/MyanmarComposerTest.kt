@@ -4,12 +4,23 @@ fun typeAll(vararg chars: String): String {
     for (ch in chars) { val r = c.input(ch); out.append(r.commit) }
     out.append(c.flush()); return out.toString()
 }
+var passCount = 0
 fun check(name: String, got: String, want: String) {
     val ok = got == want
+    if (ok) passCount++
     println((if (ok) "PASS" else "FAIL") + " $name: got=$got want=$want codepoints=" + got.map { "U+%04X".format(it.code) })
     if (!ok) kotlin.system.exitProcess(1)
 }
+fun checkCodepoints(name: String, got: String, want: List<Int>) {
+    val cps = got.map { it.code }
+    val ok = cps == want
+    if (ok) passCount++
+    println((if (ok) "PASS" else "FAIL") + " $name: got=$got codepoints=" +
+        cps.map { "U+%04X".format(it) } + " want=" + want.map { "U+%04X".format(it) })
+    if (!ok) kotlin.system.exitProcess(1)
+}
 fun main() {
+    // ---- previous cases (must keep passing) ----
     check("e-first", typeAll("ေ","က"), "ကေ")
     check("e-medial-ya", typeAll("ေ","က","ျ"), "ကျေ")
     check("e-ra-aa", typeAll("ေ","က","ြ","ာ"), "ကြော")
@@ -31,5 +42,48 @@ fun main() {
     check("backspace-medial", c2.backspace()?.composing ?: "null", "ကေ")
     // flush pending e before boundary
     val c3 = MyanmarComposer(); c3.input("ေ"); check("flush-pending", c3.flush(), "ေ")
-    println("ALL PASS")
+
+    // ---- 2026-12-12 second fix: user-reported sequences ----
+    // 1. ေ + မ + ာ + င + ် = မောင် (final င+် stays in syllable)
+    checkCodepoints("user-maung", typeAll("ေ","မ","ာ","င","်"),
+        listOf(0x1019, 0x1031, 0x102C, 0x1004, 0x103A))
+    // 2. ပ + ြ + င + ် + ေ + ပ + း = ပြင်ပေး
+    //    (ေ typed before ပ, after asat-final syllable ပြင်)
+    checkCodepoints("user-pyin-pay", typeAll("ပ","ြ","င","်","ေ","ပ","း"),
+        listOf(0x1015, 0x103C, 0x1004, 0x103A, 0x1015, 0x1031, 0x1038))
+    // 3. မ + ြ + တ + ် = မြတ်
+    checkCodepoints("user-myat", typeAll("မ","ြ","တ","်"),
+        listOf(0x1019, 0x103C, 0x1010, 0x103A))
+    // 4. အ + ံ + ု = အုံ (ံ typed before ု, stored အ+ု+ံ); +း = အုံး
+    checkCodepoints("user-aung-anusvara", typeAll("အ","ံ","ု"),
+        listOf(0x1021, 0x102F, 0x1036))
+    checkCodepoints("user-aung-anusvara-tone", typeAll("အ","ံ","ု","း"),
+        listOf(0x1021, 0x102F, 0x1036, 0x1038))
+
+    // ---- related ----
+    check("kaung", typeAll("ေ","က","ာ","င","်"), "ကောင်")
+    checkCodepoints("kaung-cp", typeAll("ေ","က","ာ","င","်"),
+        listOf(0x1000, 0x1031, 0x102C, 0x1004, 0x103A))
+    // No premature commit splitting a syllable: composing only.
+    val c4 = MyanmarComposer()
+    var commits = ""
+    for (ch in listOf("ေ","မ","ာ","င","်")) commits += c4.input(ch).commit
+    check("maung-no-early-commit", commits, "")
+    check("maung-composing", c4.composingText, "မောင်")
+    // Backspace step-by-step: မောင် -> မောင -> မော -> မေ -> ေ -> ""
+    check("maung-bs1", c4.backspace()?.composing ?: "null", "မောင")
+    check("maung-bs2", c4.backspace()?.composing ?: "null", "မော")
+    check("maung-bs3", c4.backspace()?.composing ?: "null", "မေ")
+    check("maung-bs4", c4.backspace()?.composing ?: "null", "ေ")
+    check("maung-bs5", c4.backspace()?.composing ?: "null", "")
+    // Backspace step-by-step: ပြင်ပေး -> ပြင်ပေ -> ပြင်ေ -> ပြင် -> ပြင -> ပြ
+    val c5 = MyanmarComposer()
+    for (ch in listOf("ပ","ြ","င","်","ေ","ပ","း")) c5.input(ch)
+    check("pyinpay-composing", c5.composingText, "ပြင်ပေး")
+    check("pyinpay-bs1", c5.backspace()?.composing ?: "null", "ပြင်ပေ")
+    check("pyinpay-bs2", c5.backspace()?.composing ?: "null", "ပြင်ေ")
+    check("pyinpay-bs3", c5.backspace()?.composing ?: "null", "ပြင်")
+    check("pyinpay-bs4", c5.backspace()?.composing ?: "null", "ပြင")
+    check("pyinpay-bs5", c5.backspace()?.composing ?: "null", "ပြ")
+    println("ALL PASS ($passCount checks)")
 }

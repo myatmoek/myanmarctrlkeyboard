@@ -4,28 +4,41 @@ package com.moeekari.myanmarkeyboard
  * Myanmar visual-order composing engine (pure Kotlin, no Android deps —
  * unit-testable standalone).
  *
- * မြန်မာစာ ရေးနည်းအတိုင်း သဝေထိုး (ေ U+1031) ကို ဗျည်းရှေ့က
- * အရင်ရိုက်လို့ရတယ်။ ဥပမာ ေ + က = ကေ ၊ ေ + က + ျ = ကျေ ၊
- * ေ + က + ြ + ာ = ကြော ၊ ေ + မ + ွ + ှ + း = မွှေး ။
- * သိမ်းတဲ့အခါ Unicode logical order အမှန်နဲ့ သိမ်းပေးတယ်:
- *   ဗျည်း (+ ္ + ဆင့်ဗျည်း) + ဗျည်းတွဲ (ျ ြ ွ ှ) + ေ
- *   + သရ (ိ ီ ု ူ ဲ ာ ါ) + အသတ်/ကင်းစီး + အသံ (ံ ့ း)
+ * မြန်မာစာ ရေးနည်းအတိုင်း ရိုက်လို့ရတယ်၊ သိမ်းတဲ့အခါ Unicode
+ * logical order အမှန်နဲ့ စီပေးတယ်:
  *
- * Consonant-first (Unicode order) typing also still works: က + ေ = ကေ.
+ *   ေ + မ + ာ + င + ်           = မောင်  (မ ေ ာ င ်)
+ *   ပ + ြ + င + ် + ေ + ပ + း   = ပြင်ပေး (ပ ြ င ် ပ ေ း)
+ *   မ + ြ + တ + ်               = မြတ်  (မ ြ တ ်)
+ *   အ + ံ + ု (+ း)             = အုံ (အုံး) (အ ု ံ း)
+ *   ေ + က = ကေ ၊ ေ + က + ျ = ကျေ ၊ ေ + က + ြ + ာ = ကြော
+ *   ေ + မ + ွ + ှ + း = မွှေး ၊ က + ေ = ကေ (consonant-first)
  *
- * Usage: feed one tapped character at a time to [input]; apply the
- * returned [Result]: commit [Result.commit] (if any), then show
- * [Result.composing] via setComposingText. Call [flush] on
- * space/punctuation/enter/emoji/language-switch and finish composing.
- * [backspace] removes the last typed unit of the current syllable and
- * returns null when there is nothing composing (caller then deletes
- * committed text).
+ * Syllable-aware rules (2026-12-12 second fix):
+ *  - A consonant followed by asat (်) is the FINAL consonant of the
+ *    current syllable (မော + င + ် = မောင်), never a new syllable
+ *    onset — so the syllable is never committed/split early.
+ *  - သဝေထိုး (ေ) typed after a syllable that ended with
+ *    final+asat starts the NEXT syllable (ပြင် + ေ + ပ + း =
+ *    ပြင်ပေး); it is not absorbed into the finished syllable.
+ *  - Anusvara (ံ) typed before a vowel sign is stored after it
+ *    (အ + ံ + ု = အုံ, stored အ ု ံ).
+ *  - Stored order per syllable: onset (+ ္ + stacked, kinzi
+ *    င + ် + ္ + ဂ) → medials (ျ ြ ွ ှ) → ေ → vowel signs
+ *    (ိ ီ ု ူ ဲ ာ ါ) → ံ → final consonant + ် → tones (့ း).
+ *
+ * The whole composing segment (word) is re-parsed from the tapped
+ * tokens on every key, so an intermediate state such as မောင
+ * becomes မောင် as soon as ် arrives. Nothing is committed until
+ * [flush] (space / punctuation / enter / emoji / language switch),
+ * which avoids editors mangling a syllable that was committed in
+ * pieces. [backspace] removes the last tapped unit.
  */
 class MyanmarComposer {
 
     data class Result(val commit: String, val composing: String)
 
-    /** Tapped tokens of the syllable currently being composed. */
+    /** Tapped tokens of the segment currently being composed. */
     private val tokens = mutableListOf<String>()
 
     val hasPending: Boolean get() = tokens.isNotEmpty()
@@ -33,7 +46,7 @@ class MyanmarComposer {
 
     fun reset() = tokens.clear()
 
-    /** Finish the current syllable; returns its correct Unicode text. */
+    /** Finish composing; returns the correct Unicode text. */
     fun flush(): String {
         val text = render(tokens)
         tokens.clear()
@@ -46,18 +59,6 @@ class MyanmarComposer {
             // caller commits flush() first, then the boundary char.
             return Result(flush(), "")
         }
-        val c = ch[0]
-        if (isConsonant(c) && startsNewSyllable()) {
-            val done = flush()
-            tokens.add(ch)
-            return Result(done, render(tokens))
-        }
-        if (c == E_VOWEL && hasE() && hasBase()) {
-            // Second ေ after a finished e-syllable starts a new syllable.
-            val done = flush()
-            tokens.add(ch)
-            return Result(done, render(tokens))
-        }
         tokens.add(ch)
         return Result("", render(tokens))
     }
@@ -69,83 +70,136 @@ class MyanmarComposer {
         return Result("", render(tokens))
     }
 
-    // ---- syllable state derived from tokens ---------------------------
+    // ---- syllable parsing --------------------------------------------
 
-    private fun hasBase() = tokens.any { isConsonant(it[0]) }
-    private fun hasE() = tokens.any { it[0] == E_VOWEL }
+    private class Syllable {
+        var onset: Char? = null
+        val stacked = mutableListOf<Char>()   // after ္ (incl. kinzi ဂ)
+        val medials = mutableListOf<Char>()
+        var eVowel = false                    // ေ (typed before or after onset)
+        val vowels = mutableListOf<Char>()
+        var anusvara = false                  // ံ
+        var finalConsonant: Char? = null      // e.g. င in မောင်
+        var finalAsat = false                 // ်
+        var kinziVirama = false               // င + ် + ္ + ဂ
+        var viramaPending = false             // ္ typed, stacked not yet
+        val tones = mutableListOf<Char>()     // ့ း
+        val raw = mutableListOf<Char>()       // marks with no onset yet
 
-    /**
-     * A new consonant starts a new syllable unless we are waiting for a
-     * stacked consonant after ္ (virama), or no consonant yet
-     * (pending ေ / medials typed first).
-     */
-    private fun startsNewSyllable(): Boolean {
-        if (!hasBase()) return false
-        return tokens.lastOrNull()?.get(0) != VIRAMA
+        val closed: Boolean
+            get() = finalAsat || tones.isNotEmpty()
+
+        fun render(): String {
+            val base = onset ?: return raw.joinToString("")
+            val sb = StringBuilder()
+            sb.append(base)
+            if (kinziVirama) {
+                // မင်္ဂ: မ + င + ် + ္ + ဂ — final+asat+virama+stacked
+                // must stay in exactly this order.
+                finalConsonant?.let { sb.append(it) }
+                if (finalAsat) sb.append(ASAT)
+                sb.append(VIRAMA)
+                stacked.forEach { sb.append(it) }
+                if (viramaPending && stacked.isEmpty()) { /* ္ already appended */ }
+            } else {
+                for (s in stacked) { sb.append(VIRAMA); sb.append(s) }
+                if (viramaPending) sb.append(VIRAMA)
+            }
+            medials.sortedBy { MEDIALS.indexOf(it) }.forEach { sb.append(it) }
+            if (eVowel) sb.append(E_VOWEL)
+            vowels.sortedBy { vowelRank(it) }.forEach { sb.append(it) }
+            if (anusvara) sb.append(ANUSVARA)
+            if (!kinziVirama) {
+                finalConsonant?.let { sb.append(it) }
+                if (finalAsat) sb.append(ASAT)
+            }
+            tones.sortedBy { TONES.indexOf(it) }.forEach { sb.append(it) }
+            return sb.toString()
+        }
     }
 
     private fun render(toks: List<String>): String {
         if (toks.isEmpty()) return ""
-        var base: Char? = null
-        val stacked = mutableListOf<Char>()
-        val medials = mutableListOf<Char>()
-        var eVowel = false
-        val vowels = mutableListOf<Char>()
-        var anusvara = false          // ံ
-        var kinziAsat = false         // ် before ္ + stacked (ကင်းစီး)
-        var finalAsat = false         // ် at syllable end
-        var viramaPending = false
-        val tones = mutableListOf<Char>()   // ့ း
-        val others = mutableListOf<Char>()
+        val syllables = mutableListOf(Syllable())
+        fun cur() = syllables.last()
+        fun newSyllable(): Syllable = Syllable().also { syllables.add(it) }
 
-        for (tok in toks) {
+        for ((i, tok) in toks.withIndex()) {
             val c = tok[0]
+            val next = toks.getOrNull(i + 1)?.get(0)
             when {
-                isConsonant(c) -> when {
-                    base == null -> base = c
-                    viramaPending -> { stacked.add(c); viramaPending = false }
-                    else -> others.add(c) // should not happen (new syllable)
+                c == E_VOWEL -> {
+                    val s = cur()
+                    when {
+                        // ေ first: pending for the coming onset.
+                        s.onset == null -> { s.eVowel = true; s.raw.add(c) }
+                        // Consonant-first က + ေ: belongs to this syllable
+                        // only if it has no ေ/vowel/final/tone yet.
+                        !s.eVowel && s.vowels.isEmpty() &&
+                            s.finalConsonant == null && !s.closed -> s.eVowel = true
+                        // ေ after a finished syllable (ပြင် + ေပ…,
+                        // မေ + မေ…) starts the next syllable.
+                        else -> newSyllable().also { it.eVowel = true; it.raw.add(c) }
+                    }
                 }
-                c == E_VOWEL -> eVowel = true
-                c in MEDIALS -> if (c !in medials) medials.add(c)
+                isConsonant(c) -> {
+                    val s = cur()
+                    when {
+                        s.viramaPending -> {
+                            s.stacked.add(c); s.viramaPending = false
+                        }
+                        s.onset == null -> s.onset = c
+                        // Consonant + ် = final consonant of THIS
+                        // syllable: မော+င+်, ပ+ြ+င+်, မ+ြ+တ+်.
+                        // (Also kinzi င+်+္+ဂ and bare က+က+် —
+                        // codepoints are the same either way.)
+                        next == ASAT && s.finalConsonant == null &&
+                            !s.finalAsat && s.tones.isEmpty() ->
+                            s.finalConsonant = c
+                        else -> newSyllable().onset = c
+                    }
+                }
+                c in MEDIALS -> {
+                    val s = cur()
+                    if (s.onset != null && s.closed) {
+                        newSyllable().also { it.medials.add(c); it.raw.add(c) }
+                    } else {
+                        if (c !in s.medials) s.medials.add(c)
+                        if (s.onset == null) s.raw.add(c)
+                    }
+                }
                 c == VIRAMA -> {
-                    // င + ် + ္ + ဂ : asat typed before virama is kinzi.
-                    if (finalAsat) { kinziAsat = true; finalAsat = false }
-                    viramaPending = true
+                    val s = cur()
+                    if (s.finalAsat) s.kinziVirama = true
+                    s.viramaPending = true
+                    if (s.onset == null) s.raw.add(c)
                 }
-                c == ASAT -> finalAsat = true
-                c == ANUSVARA -> anusvara = true
-                c in TONES -> if (c !in tones) tones.add(c)
-                c in VOWEL_SIGNS -> if (c !in vowels) vowels.add(c)
-                else -> others.add(c)
+                c == ASAT -> {
+                    val s = cur()
+                    // Final consonant already collected, or asat on
+                    // the onset itself (က်). Either way this syllable.
+                    s.finalAsat = true
+                    if (s.onset == null) s.raw.add(c)
+                }
+                c == ANUSVARA -> {
+                    val s = cur()
+                    s.anusvara = true
+                    if (s.onset == null) s.raw.add(c)
+                }
+                c in VOWEL_SIGNS -> {
+                    val s = cur()
+                    if (c !in s.vowels) s.vowels.add(c)
+                    if (s.onset == null) s.raw.add(c)
+                }
+                c in TONES -> {
+                    val s = cur()
+                    if (c !in s.tones) s.tones.add(c)
+                    if (s.onset == null) s.raw.add(c)
+                }
+                else -> cur().raw.add(c)
             }
         }
-
-        if (base == null) {
-            // Only pending marks typed so far (e.g. ေ first): show as typed.
-            return toks.joinToString("")
-        }
-        val sb = StringBuilder()
-        sb.append(base)
-        if (kinziAsat) sb.append(ASAT)
-        for (s in stacked) { sb.append(VIRAMA); sb.append(s) }
-        if (viramaPending) sb.append(VIRAMA)
-        medials.sortedBy { MEDIALS.indexOf(it) }.forEach { sb.append(it) }
-        if (eVowel) sb.append(E_VOWEL)
-        vowels.sortedBy { vowelRank(it) }.forEach { sb.append(it) }
-        if (anusvara) sb.append(ANUSVARA)
-        if (finalAsat) sb.append(ASAT)
-        tones.sortedBy { TONES.indexOf(it) }.forEach { sb.append(it) }
-        others.forEach { sb.append(it) }
-        return sb.toString()
-    }
-
-    private fun vowelRank(c: Char): Int = when (c) {
-        'ိ', 'ီ' -> 0
-        'ု', 'ူ' -> 1
-        'ဲ' -> 2
-        'ာ', 'ါ' -> 3
-        else -> 4
+        return syllables.joinToString("") { it.render() }
     }
 
     companion object {
@@ -156,6 +210,14 @@ class MyanmarComposer {
         val MEDIALS = listOf('ျ', 'ြ', 'ွ', 'ှ')          // U+103B..103E
         val VOWEL_SIGNS = listOf('ာ', 'ါ', 'ိ', 'ီ', 'ု', 'ူ', 'ဲ')
         val TONES = listOf('့', 'း')                        // U+1037, U+1038
+
+        fun vowelRank(c: Char): Int = when (c) {
+            'ိ', 'ီ' -> 0
+            'ု', 'ူ' -> 1
+            'ဲ' -> 2
+            'ာ', 'ါ' -> 3
+            else -> 4
+        }
 
         /** က..အ, independent vowels ဣ..ဪ, ဿ. */
         fun isConsonant(c: Char): Boolean =
