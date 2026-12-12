@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">မိုးဧကရီ Keyboard</string>
+    <string name="settings_title">မိုးဧကရီ Keyboard ဆက်တင်</string>
+    <string name="enable_keyboard">Keyboard ကို ဖွင့်ရန် (Enable)</string>
+    <string name="choose_keyboard">Keyboard ရွေးရန် (Choose)</string>
+    <string name="theme">အရောင် Theme</string>
+    <string name="vibration">ကီးနှိပ် တုန်ခါမှု (Vibration)</string>
+    <string name="sound">ကီးနှိပ် အသံ (Sound)</string>
+    <string name="key_height">ကီး အမြင့် (Key height)</string>
+    <string name="test_hint">ဒီမှာ စာရိုက်စမ်းကြည့်ပါ…</string>
+</resources>

@@ -1,0 +1,89 @@
+package com.moeekari.myanmarkeyboard
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import android.widget.*
+
+/** Settings screen built with plain Android Views (no extra UI deps). */
+class MainActivity : Activity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val gold = Color.rgb(255, 201, 84)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 48, 48, 48)
+            setBackgroundColor(Color.rgb(24, 26, 38))
+        }
+        fun title(text: String, size: Float = 24f) = TextView(this).apply {
+            this.text = text; textSize = size; setTextColor(Color.WHITE)
+            setPadding(0, 24, 0, 12)
+        }
+        fun note(text: String) = TextView(this).apply {
+            this.text = text; textSize = 15f; setTextColor(Color.rgb(190, 198, 225))
+            setPadding(0, 6, 0, 12)
+        }
+        fun button(text: String, action: () -> Unit) = Button(this).apply {
+            this.text = text; setOnClickListener { action() }
+        }
+
+        root.addView(title(getString(R.string.settings_title), 28f))
+        root.addView(note("၁။ Keyboard ကို အရင် Enable လုပ်ပါ။  ၂။ ပြီးရင် Choose မှာ မိုးဧကရီ Keyboard ကို ရွေးပါ။"))
+        root.addView(button(getString(R.string.enable_keyboard)) {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        })
+        root.addView(button(getString(R.string.choose_keyboard)) {
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
+        })
+
+        root.addView(title(getString(R.string.theme)))
+        val themeGroup = RadioGroup(this)
+        Themes.all.forEachIndexed { index, theme ->
+            themeGroup.addView(RadioButton(this).apply {
+                text = theme.name; setTextColor(Color.WHITE)
+                isChecked = Prefs.themeIndex(this@MainActivity) == index
+                setOnClickListener { Prefs.setThemeIndex(this@MainActivity, index) }
+            })
+        }
+        root.addView(themeGroup)
+
+        root.addView(title("အခြား ဆက်တင်"))
+        root.addView(Switch(this).apply {
+            text = getString(R.string.vibration); setTextColor(Color.WHITE)
+            isChecked = Prefs.vibration(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setVibration(this@MainActivity, v) }
+        })
+        root.addView(Switch(this).apply {
+            text = getString(R.string.sound); setTextColor(Color.WHITE)
+            isChecked = Prefs.sound(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setSound(this@MainActivity, v) }
+        })
+
+        root.addView(title(getString(R.string.key_height)))
+        root.addView(SeekBar(this).apply {
+            max = 50 // 0.8x .. 1.3x
+            progress = ((Prefs.keyHeightScale(this@MainActivity) - 0.8f) * 100).toInt().coerceIn(0, 50)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
+                    Prefs.setKeyHeightScale(this@MainActivity, 0.8f + p / 100f)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) = Unit
+                override fun onStopTrackingTouch(sb: SeekBar?) = Unit
+            })
+        })
+
+        root.addView(title("စမ်းရိုက်ရန်"))
+        root.addView(EditText(this).apply {
+            hint = getString(R.string.test_hint)
+            setTextColor(Color.WHITE); setHintTextColor(Color.rgb(150, 160, 190))
+            minLines = 3
+        })
+        root.addView(note("Clipboard: ကူးထားတဲ့ စာနောက်ဆုံး ၅ ခုကို keyboard toolbar က 📋 မှာ သိမ်းထားပေးပါတယ်။"))
+
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+}
