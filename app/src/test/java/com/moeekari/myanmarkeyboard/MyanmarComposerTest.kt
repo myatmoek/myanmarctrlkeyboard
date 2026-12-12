@@ -114,5 +114,102 @@ fun main() {
     check("enter-no-enter-action-multiline",
         enter(multi, EnterAction.FLAG_NO_ENTER_ACTION or EnterAction.ACTION_SEND), "NEWLINE")
 
+    // ---- 2026-12-12 fourth fix: delete one letter, keep typing ----
+    // Sim mirrors MyanmarImeService exactly: resync-from-editor
+    // before typing, token backspace while composing, ONE-codepoint
+    // delete + re-adopt when committed. `text` = editor before cursor.
+    class Sim {
+        var committed = ""
+        var composingInEditor = true
+        val composer = MyanmarComposer()
+        val editorText: String get() = committed + if (composingInEditor) composer.composingText else ""
+        fun resync() {
+            val beforeText: String = editorText
+            if (composer.hasPending && !composer.isInSync(beforeText)) composer.reset()
+            if (!composer.hasPending) {
+                val adopted = composer.adoptTrailing(beforeText)
+                if (adopted != null) committed = committed.dropLast(adopted.length)
+            }
+            composingInEditor = true
+        }
+        fun type(vararg chars: String) { for (ch in chars) { resync(); composer.input(ch) } }
+        fun flush() { committed += composer.flush() }
+        fun space() { flush(); committed += " " }
+        fun commitRaw(s: String) { flush(); committed += s }
+        fun backspace() {
+            val beforeText: String = editorText
+            if (composer.hasPending && !composer.isInSync(beforeText)) composer.reset()
+            if (composer.backspace() != null) { composingInEditor = true; return }
+            val len = MyanmarComposer.deleteOneCodepointLength(beforeText)
+            if (len == 0) return
+            committed = committed.dropLast(len)
+            resync()
+        }
+        /** Cursor tapped elsewhere: composing region gone, tokens stale. */
+        fun moveCursor(beforeCursor: String) {
+            committed = beforeCursor; composingInEditor = false
+        }
+    }
+    // a) မောင် backspace once, retype ် (composing and flushed)
+    val sa = Sim(); sa.type("ေ","မ","ာ","င","်"); sa.backspace()
+    check("fix4-a-bs", sa.editorText, "မောင"); sa.type("်")
+    checkCodepoints("fix4-a-retype", sa.editorText, listOf(0x1019,0x1031,0x102C,0x1004,0x103A))
+    val sa2 = Sim(); sa2.type("ေ","မ","ာ","င","်"); sa2.flush(); sa2.backspace()
+    check("fix4-a2-bs-one-letter", sa2.editorText, "မောင"); sa2.type("်")
+    check("fix4-a2-retype", sa2.editorText, "မောင်")
+    // b) ပြင်ပေး backspace း retype; backspace twice retype ပ+း
+    val sb = Sim(); sb.type("ပ","ြ","င","်","ေ","ပ","း"); sb.backspace()
+    check("fix4-b-bs", sb.editorText, "ပြင်ပေ"); sb.type("း")
+    check("fix4-b-retype", sb.editorText, "ပြင်ပေး")
+    sb.backspace(); sb.backspace()
+    check("fix4-b-bs2", sb.editorText, "ပြင်ေ"); sb.type("ပ","း")
+    checkCodepoints("fix4-b-retype2", sb.editorText,
+        listOf(0x1015,0x103C,0x1004,0x103A,0x1015,0x1031,0x1038))
+    // b2) flushed: delete း then ေ (one codepoint each), type ေ+း
+    val sb2 = Sim(); sb2.type("ပ","ြ","င","်","ေ","ပ","း"); sb2.flush()
+    sb2.backspace(); check("fix4-b2-bs1", sb2.editorText, "ပြင်ပေ")
+    sb2.backspace(); check("fix4-b2-bs2", sb2.editorText, "ပြင်ပ")
+    sb2.type("ေ","း"); check("fix4-b2-retype", sb2.editorText, "ပြင်ပေး")
+    // c) ကေ backspace, retype — no duplicated ေ
+    val sc = Sim(); sc.type("ေ","က"); sc.backspace()
+    check("fix4-c-bs", sc.editorText, "ေ"); sc.type("က")
+    check("fix4-c-retype", sc.editorText, "ကေ")
+    val sc2 = Sim(); sc2.type("ေ","က"); sc2.flush(); sc2.backspace()
+    check("fix4-c2-bs", sc2.editorText, "က"); sc2.type("ေ")
+    check("fix4-c2-retype", sc2.editorText, "ကေ")
+    // d) flush with space, backspace into previous syllable, continue
+    val sd = Sim(); sd.type("ေ","မ","ာ","င","်"); sd.space(); sd.backspace()
+    check("fix4-d-bs-space", sd.editorText, "မောင်"); sd.backspace()
+    check("fix4-d-bs-asat", sd.editorText, "မောင"); sd.type("်")
+    check("fix4-d-retype", sd.editorText, "မောင်")
+    // e) editor lost ာ (မေင်), typing ာ reorders back to မောင်
+    val se = Sim(); se.committed = "မေင်"; se.type("ာ")
+    checkCodepoints("fix4-e-reorder", se.editorText, listOf(0x1019,0x1031,0x102C,0x1004,0x103A))
+    val se2 = Sim(); se2.committed = "ပြင်ပ"; se2.type("ေ","း")
+    check("fix4-e2-reorder", se2.editorText, "ပြင်ပေး")
+    // adopt identity guard + trailing segment boundaries
+    check("fix4-adopt-nonidentity", MyanmarComposer().adopt("ေက").toString(), "false")
+    check("fix4-trailing-space", MyanmarComposer.trailingSegment("မောင် "), "")
+    check("fix4-trailing-latin", MyanmarComposer.trailingSegment("abcကေ"), "ကေ")
+    check("fix4-delete-len-emoji",
+        MyanmarComposer.deleteOneCodepointLength("ကေ😀").toString(), "2")
+    check("fix4-delete-len-myanmar",
+        MyanmarComposer.deleteOneCodepointLength("မောင်").toString(), "1")
+    // f) cursor move: stale ကေ tokens must not be appended to
+    val sf = Sim(); sf.type("ေ","က"); sf.moveCursor("မေင်"); sf.type("ာ")
+    check("fix4-f-cursor-move", sf.editorText, "မောင်")
+    val sf2 = Sim(); sf2.type("ေ","က"); sf2.moveCursor("hello "); sf2.type("က")
+    check("fix4-f-cursor-boundary", sf2.editorText, "hello က")
+    // anticipate: suggestion / paste / emoji, then keep typing
+    val sg = Sim(); sg.commitRaw("မင်္ဂလာပါ "); sg.type("က")
+    check("fix4-suggestion-then-type", sg.editorText, "မင်္ဂလာပါ က")
+    val sp = Sim(); sp.commitRaw("မေင်"); sp.type("ာ")
+    check("fix4-paste-then-type", sp.editorText, "မောင်")
+    val sm = Sim(); sm.type("ေ","က"); sm.commitRaw("😀"); sm.backspace()
+    check("fix4-emoji-bs", sm.editorText, "ကေ"); sm.type("း")
+    check("fix4-emoji-bs-type", sm.editorText, "ကေး")
+    val sm2 = Sim(); sm2.type("ေ","က"); sm2.commitRaw("😀"); sm2.type("က")
+    check("fix4-emoji-boundary", sm2.editorText, "ကေ😀က")
+
     println("ALL PASS ($passCount checks)")
 }

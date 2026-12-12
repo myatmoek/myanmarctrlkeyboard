@@ -31,8 +31,16 @@ Popup/preview colours are soft theme tones, never bright yellow.
   inserts a new line; in single-line fields it performs the app's
   editor action (search/send/done/go/next) when one is set, and
   `IME_FLAG_NO_ENTER_ACTION` is always respected
-- **Backspace**: tap = delete, long-press = repeat delete,
-  swipe-left on backspace = delete word
+- **Backspace**: tap = delete **one letter** (တစ်လုံး), long-press
+  = repeat delete, swipe-left on backspace = delete word. After
+  deleting one letter you can keep typing — the remaining syllable
+  is resynced from the editor and the next vowel/medial/tone
+  reorders into it correctly (မောင် −်→ မောင +်→ မောင်;
+  မေင် +ာ→ မောင်, never မေင်ာ)
+- **Fixed keyboard height**: the suggestion strip height is always
+  reserved (even when empty), so auto-compose/suggestions never
+  make the keyboard jump နိမ့်/မြင့် while typing; only the size
+  setting (A−/A+, slider) changes the height
 - **Number/symbol page** (`?123`)
 - **Emoji panel** (😊 in toolbar) — basic emoji grid
 - **Clipboard history**: keeps the **last 5** copied items
@@ -82,11 +90,59 @@ no voice typing.
 - Kinzi (ကင်းစီး): မ + င + ် + ္ + ဂ + လ + ာ = **မင်္ဂလာ**
 - Example: မ + ြ + ိ + ု + ့ = **မြို့**
 - Backspace deletes the last typed unit of the composing syllable
-  first (pending ေ included), then whole grapheme clusters.
+  first (pending ေ included), then **one codepoint at a time**
+  (တစ်လုံး) from committed text — and the remaining segment is
+  adopted back into composing, so continuing to type always
+  produces correct Unicode order. Cursor moves / edits by the app
+  are detected by comparing against the real editor text before
+  the cursor; stale tokens are dropped and resynced, never
+  appended to.
 - Space / ၊ / ။ / Enter / emoji / language switch flushes the
   pending syllable first, in correct Unicode order.
 
 ## Changelog
+
+### 2026-12-12 fourth fix (အမြင့် နိမ့်/မြင့် / တစ်လုံးဖျက်ပြီး ဆက်ရေးရင် မှားတာ)
+- **အော်တိုစာစီပေးရင် ကီးဘုတ် နိမ့်/မြင့်ဖြစ်တာ ပြင်**: အကြောင်းရင်းက
+  suggestion strip အမြင့်က suggestion မရှိရင် 0dp၊ ရှိရင် 42dp
+  ဖြစ်နေပြီး စာရိုက်တိုင်း `refresh()` က `requestLayout()` ခေါ်နေလို့
+  window တစ်ခုလုံး ခုန်နေတာ။ အခု strip အမြင့် **42dp အမြဲ
+  ကြိုထားတယ်** (မရှိရင် ဗလာနေရာအဖြစ် background ပဲ ဆွဲတယ်)၊
+  `refresh()` က redraw ပဲလုပ်တယ် (`refreshLayout()` က keyboard
+  ပြချိန်နဲ့ size setting ပြောင်းချိန်မှာပဲ)၊ prefs listener ကလည်း
+  `key_height` ပြောင်းမှသာ resize လုပ်တယ် (theme/toggle က redraw
+  ပဲ)။ Emoji/clipboard panel ကလည်း ၅ တန်း အမြင့်အတိုင်းပဲ
+  (clipboard item အမြင့်ကို key row အမြင့်နဲ့ ကိုက်အောင် ညှိထားတယ်)
+  — panel ပြောင်းလည်း အမြင့်မခုန်ဘူး။ အမြင့်ပြောင်းနိုင်တာက
+  A−/A+ နဲ့ Settings slider ပဲ ရှိတော့တယ်။
+- **စာရေးရင်း မှားလို့ဖျက်ရင် တစ်လုံးတည်းဖျက်ပြီး ဆက်ရေးရင်
+  မှားကုန်တာ ပြင်**: အကြောင်းရင်းနှစ်ခု — (၁) commit ပြီးသားစာကို
+  backspace က grapheme cluster တစ်ခုလုံး (syllable တစ်ခုလုံး)
+  ဖျက်နေတာ၊ (၂) composer token က composing အတွင်းပဲရှိပြီး
+  flush ပြီးရင် နောက် vowel က segment အသစ်အနေနဲ့ နောက်က
+  ကပ်သွားလို့ အစဉ်မှားတာ (ဥပမာ မေင်+ာ=မေင်ာ)။ အခု —
+  backspace က **တစ်လုံး (codepoint တစ်ခု)** ပဲ ဖျက်တယ်
+  (emoji ဆိုရင် surrogate pair တစ်ခုလုံး = တစ်လုံး)၊ ပြီးရင်
+  ကျန်တဲ့ segment ကို editor စာကနေ ပြန်ယူ (adopt) ပြီး composing
+  အဖြစ် ထားတယ် — ဒါကြောင့် မောင်−်→မောင+်→မောင်၊
+  ပြင်ပေး−း→ပြင်ပေ+း→ပြင်ပေး၊ မေင်+ာ→မောင် အစဉ်မှန် ပြန်ဖြစ်တယ်။
+  စာရိုက်တိုင်းလည်း editor ထဲက cursor ရှေ့စာနဲ့ တိုက်စစ်တယ်
+  (`isInSync`) — cursor ရွှေ့တာ / app က ပြင်တာရှိရင် token အဟောင်းကို
+  ပစ်ပြီး editor စာကနေ resync လုပ်တယ် (`onUpdateSelection` မှာလည်း
+  composing region ပျောက်ရင် token ရှင်းတယ်)။ Adopt လုပ်တာက
+  re-render လုပ်ရင် မူလစာအတိုင်း အတိအကျ ပြန်ရမှသာ လုပ်တယ်
+  (identity check) — စာကို ဘယ်တော့မှ မပျက်စေဘူး။ Space/emoji/
+  digit နောက်မှာတော့ adopt မလုပ်ဘူး၊ စာလုံးအသစ် သန့်သန့်စတယ်။
+  Suggestion နှိပ်ပြီး / paste လုပ်ပြီး / emoji ဖျက်ပြီး ဆက်ရိုက်တာလည်း
+  အတူတူပဲ မှန်တယ်။
+- Tests: အရင် 50 ခု + editor-simulation 32 ခု = **82/82 PASS**
+  (kotlinc standalone: မောင်/ပြင်ပေး/ကေ backspace+retype composing
+  ရော flushed ရော၊ space နောက် backspace ဝင်ဖျက်ပြီး ဆက်ရိုက်၊
+  မေင်+ာ reorder exact codepoints၊ cursor-move stale token၊
+  suggestion/paste/emoji နောက် ဆက်ရိုက်)။ Main Kotlin sources
+  compile clean against android-35 `android.jar` (vibrator
+  deprecation warning ပဲ)။ အမြင့်မခုန်တာက code inspection နဲ့
+  စစ်ထားတာ — ဖုန်းမှာ တကယ်စမ်းဖို့ လိုသေးတယ်။
 
 ### 2026-12-12 third fix (Enter / popup အရောင် / ဒုတိယအက္ခရာ)
 - **စာကြောင်းနောက်တစ်ကြောင်း ကူးမရတာ ပြင်**: အရင်က Enter က

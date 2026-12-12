@@ -33,6 +33,19 @@ package com.moeekari.myanmarkeyboard
  * [flush] (space / punctuation / enter / emoji / language switch),
  * which avoids editors mangling a syllable that was committed in
  * pieces. [backspace] removes the last tapped unit.
+ *
+ * Resync (2026-12-12 fourth fix — တစ်လုံးဖျက်ပြီး ဆက်ရေးရင်
+ * မှားကုန်တာ): tokens only exist while composing. Once flushed,
+ * the old IME deleted a whole grapheme cluster and the next vowel
+ * started a fresh segment, so e.g. editor မေင် + ာ became မေင်ာ
+ * (wrong order). Now the IME checks [isInSync] against the real
+ * editor text before the cursor and, when not composing,
+ * [adoptTrailing] pulls the trailing Myanmar segment back into
+ * the composer (only if re-rendering it is an exact identity, so
+ * adoption can never corrupt text). Continuing to type then
+ * reorders into that syllable: မေင် + ာ = မောင် again. Backspace
+ * on committed text deletes ONE codepoint (တစ်လုံး), then adopts
+ * what remains the same way.
  */
 class MyanmarComposer {
 
@@ -68,6 +81,43 @@ class MyanmarComposer {
         if (tokens.isEmpty()) return null
         tokens.removeAt(tokens.lastIndex)
         return Result("", render(tokens))
+    }
+
+    /**
+     * True if the editor text before the cursor still ends with our
+     * composing text. False = cursor moved / app committed or edited
+     * behind our back; caller must [reset] and resync from the editor
+     * instead of trusting stale tokens.
+     */
+    fun isInSync(beforeCursor: String): Boolean =
+        tokens.isEmpty() || beforeCursor.endsWith(composingText)
+
+    /**
+     * Load already-committed logical-order [text] as tokens.
+     * Returns false (and changes nothing) unless re-rendering the
+     * tokens reproduces [text] exactly — adoption is then guaranteed
+     * not to alter the user's text, it only makes the segment
+     * editable/reorderable again.
+     */
+    fun adopt(text: String): Boolean {
+        if (text.isEmpty() || text.any { !isMyanmarSyllableChar(it) }) return false
+        val loaded = text.map { it.toString() }
+        if (render(loaded) != text) return false
+        tokens.clear(); tokens.addAll(loaded)
+        return true
+    }
+
+    /**
+     * Adopt the trailing Myanmar segment of [beforeCursor] (the word
+     * right before the cursor). Returns the adopted text so the
+     * caller can delete it from the editor and re-show it as
+     * composing text, or null if there is nothing safe to adopt
+     * (boundary char before cursor, or identity check failed).
+     */
+    fun adoptTrailing(beforeCursor: String): String? {
+        val segment = trailingSegment(beforeCursor)
+        if (segment.isEmpty()) return null
+        return if (adopt(segment)) segment else null
     }
 
     // ---- syllable parsing --------------------------------------------
@@ -227,5 +277,40 @@ class MyanmarComposer {
             isConsonant(c) || c == E_VOWEL || c in MEDIALS ||
                 c in VOWEL_SIGNS || c in TONES ||
                 c == ASAT || c == VIRAMA || c == ANUSVARA
+
+        /** Max chars pulled back into composing on resync. */
+        const val MAX_ADOPT = 32
+
+        /**
+         * Trailing run of Myanmar syllable chars in [text] (stops at
+         * space / ၊ / ။ / digit / Latin / emoji), capped at
+         * [MAX_ADOPT]. Empty when the cursor is at a boundary, so a
+         * fresh word never swallows the previous one across a space.
+         */
+        fun trailingSegment(text: String): String {
+            var start = text.length
+            while (start > 0 && text.length - start < MAX_ADOPT &&
+                isMyanmarSyllableChar(text[start - 1])
+            ) start--
+            // Truncated mid-segment: only adopt from a consonant
+            // onset, never from a mark whose base stayed in the editor.
+            if (start > 0 && isMyanmarSyllableChar(text[start - 1]) &&
+                start < text.length && !isConsonant(text[start])
+            ) return ""
+            return text.substring(start)
+        }
+
+        /**
+         * UTF-16 length of ONE codepoint at the end of [before] —
+         * backspace deletes တစ်လုံး (one letter), not a whole
+         * syllable cluster; a surrogate pair (emoji) counts as one.
+         */
+        fun deleteOneCodepointLength(before: String): Int {
+            if (before.isEmpty()) return 0
+            val last = before[before.lastIndex]
+            return if (last.isLowSurrogate() && before.length >= 2 &&
+                before[before.lastIndex - 1].isHighSurrogate()
+            ) 2 else 1
+        }
     }
 }

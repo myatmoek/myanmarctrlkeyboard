@@ -103,9 +103,16 @@ class KeyboardView @JvmOverloads constructor(
     // Live settings updates: slider / A-/A+ change -> re-measure at once.
     // (Bug fix: previously nothing told the open IME window to resize,
     // so the height slider appeared to do nothing.)
+    // Only the key-height pref may change the window height; theme /
+    // toggles just redraw. Resizing on every pref change made the
+    // keyboard jump နိမ့်/မြင့် while typing (fourth fix).
     private val prefsListener =
-        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-            post { requestLayout(); invalidate(); listener?.onKeyboardSizeChanged() }
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            post {
+                if (key == "key_height") {
+                    requestLayout(); invalidate(); listener?.onKeyboardSizeChanged()
+                } else invalidate()
+            }
         }
 
     init { Prefs.registerListener(context, prefsListener) }
@@ -116,7 +123,13 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private val toolbarH get() = dp(44f)
-    private val suggestionH get() = if (suggestions.isEmpty()) 0f else dp(42f)
+    // FIXED height, always reserved even when empty. It used to be
+    // 0 when there were no suggestions and 42dp when auto-compose
+    // suggestions appeared, so the whole keyboard jumped up/down
+    // (နိမ့်/မြင့်ဖြစ်) while typing. Now typing/suggestions/composing
+    // never change the total height; only the user's size setting
+    // (A-/A+, slider) does.
+    private val suggestionH get() = dp(42f)
     private val rowH get() = dp(56f) * Prefs.keyHeightScale(context)
     private val gap get() = dp(7f)
 
@@ -145,7 +158,10 @@ class KeyboardView @JvmOverloads constructor(
         setMode(if (mode == Mode.MYANMAR) Mode.ENGLISH else Mode.MYANMAR)
         shiftOn = false; capsLock = false
     }
-    fun refresh() { requestLayout(); invalidate() }
+    /** Redraw only — must NOT re-measure (height stays fixed typing). */
+    fun refresh() { invalidate() }
+    /** Re-measure + redraw: keyboard show / size setting only. */
+    fun refreshLayout() { requestLayout(); invalidate() }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
@@ -168,7 +184,9 @@ class KeyboardView @JvmOverloads constructor(
             return
         }
         if (mode == Mode.CLIPBOARD) {
-            val itemH = dp(52f)
+            // 5 items fit exactly in the 5-row key area: panel switch
+            // never changes total height either.
+            val itemH = rowH
             clipRects = clipboardItems.mapIndexed { i, text ->
                 text to RectF(gap, y + i * (itemH + gap), w - gap - dp(52f), y + i * (itemH + gap) + itemH)
             }
@@ -240,6 +258,10 @@ class KeyboardView @JvmOverloads constructor(
 
     private fun drawSuggestions(canvas: Canvas, t: KeyboardTheme) {
         suggestionRects = emptyList()
+        // Reserved strip: draw its background even when empty so the
+        // fixed-height area looks intentional, not like a gap.
+        paint.color = t.toolbarBg
+        canvas.drawRect(0f, toolbarH, width.toFloat(), toolbarH + suggestionH, paint)
         if (suggestions.isEmpty()) return
         val y = toolbarH
         val w = width / max(1, suggestions.size).toFloat()
