@@ -3,9 +3,11 @@
 Android Myanmar Unicode keyboard, written in **Kotlin** with
 `InputMethodService` (IME) and a custom Canvas `KeyboardView`.
 Design follows the Gboard-style layout image: dark navy background,
-rounded keys, white main character, small **gold** shift/long-press
-character at the top-right of each key, small English key letter at
-the bottom-left.
+rounded keys, and **one clean main character per key** — secondary
+shift/long-press letters and English letters are hidden by default
+(they cluttered the key face; both can be turned back on in
+Settings, and long-press popup always shows the alternatives).
+Popup/preview colours are soft theme tones, never bright yellow.
 
 > App name is **မိုးဧကရီ Keyboard** — rename it any time in
 > `app/src/main/res/values/strings.xml` (`app_name`).
@@ -21,9 +23,14 @@ the bottom-left.
   - Bottom: `?123` ၊ Space (မြန်မာ) ။ Enter
 - **English QWERTY** layout, language toggle (🌐 in toolbar)
 - **Shift**: tap once = next char shifted, double-tap = Caps Lock
-- **Beautiful long-press popup**: magnified key preview on press;
-  long-press opens a rounded popup bubble with gold accent and shadow
-  above the key — slide your finger to choose, release to commit
+- **Long-press popup**: magnified key preview on press; long-press
+  opens a rounded, soft theme-matched popup bubble (gentle slate /
+  blue / lavender selection highlight, no bright yellow fill) above
+  the key — slide your finger to choose, release to commit
+- **Enter / စာကြောင်းအသစ်**: in multiline fields Enter always
+  inserts a new line; in single-line fields it performs the app's
+  editor action (search/send/done/go/next) when one is set, and
+  `IME_FLAG_NO_ENTER_ACTION` is always respected
 - **Backspace**: tap = delete, long-press = repeat delete,
   swipe-left on backspace = delete word
 - **Number/symbol page** (`?123`)
@@ -80,6 +87,41 @@ no voice typing.
   pending syllable first, in correct Unicode order.
 
 ## Changelog
+
+### 2026-12-12 third fix (Enter / popup အရောင် / ဒုတိယအက္ခရာ)
+- **စာကြောင်းနောက်တစ်ကြောင်း ကူးမရတာ ပြင်**: အရင်က Enter က
+  editor action (DONE/SEND…) ရှိရင် အမြဲ အဲ့ဒါကိုပဲ လုပ်နေလို့
+  multiline field တွေမှာ စာကြောင်းအသစ် မရဘူး။ အခု
+  `EnterAction.kt` (pure decision logic) က — multiline
+  (`TYPE_TEXT_FLAG_MULTI_LINE` / `IME_MULTI_LINE`) ဆိုရင် action
+  ရှိရှိ မရှိရှိ **newline အမြဲ**၊ `IME_FLAG_NO_ENTER_ACTION`
+  ပါရင်လည်း newline၊ single-line မှာ search/send/done/go/next
+  action ရှိမှသာ editor action လုပ်တယ်၊ action မရှိရင် newline။
+  Composing syllable (သဝေထိုး-first) ကို အရင် flush လုပ်ပြီး
+  suggestion strip ကိုလည်း ရှင်းပေးတယ် (Enter ကို မပိတ်ဘူး)။
+  Action ကို app က မကိုင်ရင် / `TYPE_NULL` editor ဆိုရင်
+  KEYCODE_ENTER key event fallback ပို့တယ်။ Settings ရဲ့
+  စမ်းရိုက်ရန် field ကိုလည်း multiline အဖြစ် သတ်မှတ်ထားတယ်။
+- **Popup အဝါရောင်ကြီး မျက်စိမူးတာ ပြင်**: saturated gold
+  (255,201,84) ကို popup ရွေးထားတဲ့နေရာ / နှိပ်ထားတဲ့ကီး /
+  shift-active fill အဖြစ် သုံးနေတာ ဖြုတ်ပြီး — theme အလိုက်
+  နူးညံ့တဲ့ အရောင်တွေ (Dark Navy: slate, Light: pale blue,
+  Blue: soft blue, Purple: lavender) ပြောင်းထားတယ်။ Popup /
+  preview surface က theme နဲ့ ကိုက်ညီပြီး stroke က ပါးပါး
+  muted အရောင်၊ accent ကိုလည်း muted gold အဖြစ် လျှော့ထားတယ်။
+- **ဒုတိယအက္ခရာတွေ ကီးမျက်နှာပြင် ရှုပ်တာ ပြင်**: shift /
+  long-press ဒုတိယအက္ခရာကို ကီးပေါ်မှာ **default မပြတော့ဘူး**
+  — အဓိကအက္ခရာတစ်ခုပဲ အလယ်မှာ ရှင်းရှင်းပေါ်တယ်။
+  Settings မှာ **"ဒုတိယအက္ခရာ ပြရန်"** switch (default OFF)
+  ထည့်ထားပြီး ဖွင့်ရင် သေးသေး muted အရောင်နဲ့ ပြတယ်
+  (အဝါမဟုတ်ဘူး)။ ကြာကြာနှိပ် popup မှာတော့ အမြဲ ကြည့်လို့ရတယ်။
+  English စာလုံးလည်း default OFF အတိုင်းပဲ။
+- Tests: composer 36 ခု + Enter decision 14 ခု = **50/50 PASS**
+  (kotlinc standalone: multiline+done/send→newline,
+  single-line search/send/done/go/next→action, no-action→newline,
+  NO_ENTER_ACTION flag→newline)။ Main Kotlin sources compile
+  clean against android-35 `android.jar` (vibrator deprecation
+  warning ပဲ)။
 
 ### 2026-12-12 second fix (မောင် / ပြင်ပေး)
 - User စမ်းပြီး ပထမနှစ်တန်း မှားနေတယ်လို့ ပြောတဲ့ sequences
@@ -155,6 +197,7 @@ myanmar-keyboard/
         │   ├── MyanmarImeService.kt   IME service, clipboard listener,
         │   │                          suggestions, vibration/sound
 │   │   ├── MyanmarComposer.kt  သဝေထိုး-first composing engine
+        │   │   ├── EnterAction.kt      Enter newline vs editor-action logic
         │   ├── KeyboardView.kt        Canvas keyboard, key preview,
         │   │                          long-press popup, panels, toolbar
         │   ├── KeyLayout.kt           Myanmar/English/symbol layouts,

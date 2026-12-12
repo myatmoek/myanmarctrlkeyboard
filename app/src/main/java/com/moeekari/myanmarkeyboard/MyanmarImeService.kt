@@ -167,15 +167,42 @@ class MyanmarImeService : InputMethodService(), KeyboardListener {
     }
 
     override fun onEnter() {
+        // Flush pending composing syllable (သဝေထိုး-first etc.) first,
+        // so Enter never eats it, then decide newline vs editor action.
         flushComposer()
         val ic = currentInputConnection ?: return
-        val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
-        if (action != null && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
-            ic.performEditorAction(action)
-        } else {
-            ic.commitText("\n", 1)
+        val info = currentInputEditorInfo
+        val (decision, action) = EnterAction.decide(
+            info?.inputType ?: 0, info?.imeOptions ?: 0
+        )
+        when (decision) {
+            EnterAction.Decision.EDITOR_ACTION -> {
+                // If the app does not handle the action, fall back to a
+                // real Enter key event so the press is never swallowed.
+                if (!ic.performEditorAction(action)) sendEnterKeyEvent()
+            }
+            EnterAction.Decision.NEWLINE -> {
+                // စာကြောင်းအသစ်: multiline fields always get "\n".
+                // TYPE_NULL editors may ignore commitText, so send the
+                // hardware Enter key event there instead.
+                if ((info?.inputType ?: 0) == EnterAction.TYPE_NULL) {
+                    sendEnterKeyEvent()
+                } else {
+                    ic.commitText("\n", 1)
+                }
+            }
         }
-        currentWord.clear(); updateSuggestions()
+        currentWord.clear()
+        keyboardView?.suggestions = emptyList()
+        updateSuggestions()
+    }
+
+    private fun sendEnterKeyEvent() {
+        val ic = currentInputConnection ?: return
+        ic.sendKeyEvent(android.view.KeyEvent(
+            android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER))
+        ic.sendKeyEvent(android.view.KeyEvent(
+            android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER))
     }
 
     override fun onBackspace() {

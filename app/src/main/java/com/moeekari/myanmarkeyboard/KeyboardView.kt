@@ -29,10 +29,12 @@ interface KeyboardListener {
 
 /**
  * Custom Canvas keyboard matching the Gboard-style design:
- * dark navy, rounded keys, white main char, small gold shift char
- * top-right, small English letter bottom-left, magnified key preview
- * and a beautiful long-press popup bubble (slide to select, release
- * to commit).
+ * dark navy, rounded keys, one clean main character per key
+ * (secondary shift/long-press letter hidden by default — it
+ * cluttered the face; long-press popup still shows alternatives),
+ * magnified key preview and a soft theme-matched long-press popup
+ * bubble (slide to select, release to commit). No bright yellow
+ * fills: popup/pressed/selected colours are gentle theme tones.
  */
 class KeyboardView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -260,8 +262,9 @@ class KeyboardView @JvmOverloads constructor(
     private fun drawKey(canvas: Canvas, t: KeyboardTheme, p: Placed, isPressed: Boolean) {
         val special = p.key.type != KeyType.CHAR
         paint.color = when {
-            isPressed -> t.accent
-            p.key.type == KeyType.SHIFT && (shiftOn || capsLock) -> t.accent
+            // Gentle pressed highlight — not a big yellow block.
+            isPressed -> t.pressedBg
+            p.key.type == KeyType.SHIFT && (shiftOn || capsLock) -> t.pressedBg
             special -> t.keySpecialBg
             else -> t.keyBg
         }
@@ -269,8 +272,7 @@ class KeyboardView @JvmOverloads constructor(
         paint.setShadowLayer(dp(3f), 0f, dp(2f), Color.argb(90, 0, 0, 0))
         canvas.drawRoundRect(p.rect, dp(12f), dp(12f), paint)
         paint.clearShadowLayer()
-        val mainColor = if (isPressed || (p.key.type == KeyType.SHIFT && (shiftOn || capsLock)))
-            Color.rgb(24, 26, 38) else t.text
+        val mainColor = t.text
         val label = displayChar(p.key)
         val size = when {
             p.key.type == KeyType.SPACE -> dp(18f)
@@ -278,9 +280,14 @@ class KeyboardView @JvmOverloads constructor(
             else -> dp(23f)
         }
         drawCentered(canvas, cleanLabel(label), p.rect.centerX(), p.rect.centerY() + dp(2f), size, mainColor, bold = true)
-        // small gold shift/long-press char, top-right corner, clear of main
-        if (p.key.type == KeyType.CHAR && p.key.shift.isNotEmpty() && !shiftOn && !capsLock) {
-            drawCentered(canvas, cleanLabel(p.key.shift), p.rect.right - dp(11f), p.rect.top + dp(12f), dp(11.5f), t.accent, bold = true)
+        // Secondary (shift/long-press) char: hidden by default so the
+        // key face stays clean with only the main character centred.
+        // Optional Settings toggle ("ဒုတိယအက္ခရာ ပြရန်") shows it
+        // small and muted (subText, never yellow). Long-press popup
+        // shows the alternatives either way.
+        if (p.key.type == KeyType.CHAR && p.key.shift.isNotEmpty() && !shiftOn && !capsLock &&
+            Prefs.showSecondaryLetters(context)) {
+            drawCentered(canvas, cleanLabel(p.key.shift), p.rect.right - dp(11f), p.rect.top + dp(12f), dp(11f), t.subText, bold = false)
         }
         // English letter bottom-left: optional setting, default OFF
         // (Gboard Myanmar keys don't show it — less clutter).
@@ -295,11 +302,11 @@ class KeyboardView @JvmOverloads constructor(
         left = left.coerceIn(dp(4f), width - w - dp(4f))
         val bottom = p.rect.top - dp(6f); val top = bottom - h
         val r = RectF(left, top, left + w, bottom)
-        paint.color = t.keySpecialBg
-        paint.setShadowLayer(dp(10f), 0f, dp(5f), Color.argb(140, 0, 0, 0))
+        paint.color = t.popupBg
+        paint.setShadowLayer(dp(10f), 0f, dp(5f), Color.argb(110, 0, 0, 0))
         canvas.drawRoundRect(r, dp(18f), dp(18f), paint)
         paint.clearShadowLayer()
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(2f); paint.color = t.accent
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f); paint.color = t.subText
         canvas.drawRoundRect(r, dp(18f), dp(18f), paint)
         paint.style = Paint.Style.FILL
         drawCentered(canvas, cleanLabel(displayChar(p.key)), r.centerX(), r.centerY(), dp(40f), t.text, bold = true)
@@ -319,23 +326,24 @@ class KeyboardView @JvmOverloads constructor(
         val rects = popupRects(p)
         if (rects.isEmpty()) return
         val bubble = RectF(rects.first().left, rects.first().top, rects.last().right, rects.last().bottom)
-        paint.color = t.keySpecialBg
-        paint.setShadowLayer(dp(14f), 0f, dp(7f), Color.argb(160, 0, 0, 0))
+        paint.color = t.popupBg
+        paint.setShadowLayer(dp(14f), 0f, dp(7f), Color.argb(120, 0, 0, 0))
         canvas.drawRoundRect(bubble, dp(20f), dp(20f), paint)
         paint.clearShadowLayer()
-        paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(2f); paint.color = t.accent
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f); paint.color = t.subText
         canvas.drawRoundRect(bubble, dp(20f), dp(20f), paint)
         paint.style = Paint.Style.FILL
         p.key.popupChars.forEachIndexed { i, ch ->
             val r = rects[i]
             if (i == popupIndex) {
-                paint.color = t.accent
+                // Gentle theme highlight, not a full yellow block.
+                paint.color = t.popupSelectedBg
                 val sel = RectF(r.left + dp(4f), r.top + dp(5f), r.right - dp(4f), r.bottom - dp(5f))
                 canvas.drawRoundRect(sel, dp(14f), dp(14f), paint)
             }
             drawCentered(canvas, cleanLabel(ch), r.centerX(), r.centerY(),
-                if (i == popupIndex) dp(36f) else dp(28f),
-                if (i == popupIndex) Color.rgb(24, 26, 38) else t.text, bold = true)
+                if (i == popupIndex) dp(34f) else dp(28f),
+                t.text, bold = true)
         }
     }
 
@@ -364,7 +372,7 @@ class KeyboardView @JvmOverloads constructor(
         for ((_, r) in clipDeleteRects) {
             paint.color = t.keySpecialBg
             canvas.drawRoundRect(r, dp(14f), dp(14f), paint)
-            drawCentered(canvas, "✕", r.centerX(), r.centerY(), dp(20f), t.accent, bold = true)
+            drawCentered(canvas, "✕", r.centerX(), r.centerY(), dp(20f), t.subText, bold = true)
         }
     }
 

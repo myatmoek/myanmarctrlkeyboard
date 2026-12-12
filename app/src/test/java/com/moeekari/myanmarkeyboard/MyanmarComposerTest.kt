@@ -85,5 +85,34 @@ fun main() {
     check("pyinpay-bs3", c5.backspace()?.composing ?: "null", "ပြင်")
     check("pyinpay-bs4", c5.backspace()?.composing ?: "null", "ပြင")
     check("pyinpay-bs5", c5.backspace()?.composing ?: "null", "ပြ")
+    // ---- 2026-12-12 third fix: Enter / newline decision ----
+    fun enter(inputType: Int, imeOptions: Int): String {
+        val (d, a) = EnterAction.decide(inputType, imeOptions)
+        return if (d == EnterAction.Decision.NEWLINE) "NEWLINE" else "ACTION:$a"
+    }
+    val text = EnterAction.TYPE_CLASS_TEXT
+    val multi = text or EnterAction.TYPE_TEXT_FLAG_MULTI_LINE
+    val imeMulti = text or EnterAction.TYPE_TEXT_FLAG_IME_MULTI_LINE
+    // Multiline always newline, even if app declares an action
+    check("enter-multiline-done", enter(multi, EnterAction.ACTION_DONE), "NEWLINE")
+    check("enter-multiline-send", enter(multi, EnterAction.ACTION_SEND), "NEWLINE")
+    check("enter-ime-multiline-done", enter(imeMulti, EnterAction.ACTION_DONE), "NEWLINE")
+    check("enter-multiline-none", enter(multi, EnterAction.ACTION_NONE), "NEWLINE")
+    // Single-line with action -> perform it
+    check("enter-single-search", enter(text, EnterAction.ACTION_SEARCH), "ACTION:3")
+    check("enter-single-send", enter(text, EnterAction.ACTION_SEND), "ACTION:4")
+    check("enter-single-done", enter(text, EnterAction.ACTION_DONE), "ACTION:6")
+    check("enter-single-go", enter(text, EnterAction.ACTION_GO), "ACTION:2")
+    check("enter-single-next", enter(text, EnterAction.ACTION_NEXT), "ACTION:5")
+    // No action -> newline
+    check("enter-single-none", enter(text, EnterAction.ACTION_NONE), "NEWLINE")
+    check("enter-single-unspecified", enter(text, EnterAction.ACTION_UNSPECIFIED), "NEWLINE")
+    check("enter-no-editor-info", enter(0, 0), "NEWLINE")
+    // IME_FLAG_NO_ENTER_ACTION overrides any declared action
+    check("enter-no-enter-action-flag",
+        enter(text, EnterAction.FLAG_NO_ENTER_ACTION or EnterAction.ACTION_DONE), "NEWLINE")
+    check("enter-no-enter-action-multiline",
+        enter(multi, EnterAction.FLAG_NO_ENTER_ACTION or EnterAction.ACTION_SEND), "NEWLINE")
+
     println("ALL PASS ($passCount checks)")
 }

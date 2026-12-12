@@ -94,19 +94,36 @@ object Layouts {
 
 data class KeyboardTheme(
     val name: String, val bg: Int, val keyBg: Int, val keySpecialBg: Int,
-    val text: Int, val subText: Int, val accent: Int, val toolbarBg: Int
+    val text: Int, val subText: Int, val accent: Int, val toolbarBg: Int,
+    /** Soft popup/preview surface — theme-matched, never bright yellow. */
+    val popupBg: Int,
+    /** Gentle highlight for the selected popup item / pressed key. */
+    val popupSelectedBg: Int,
+    val pressedBg: Int
 )
 
 object Themes {
+    // Accents are muted (soft gold / slate) — the old saturated gold
+    // (255,201,84) as a full popup/pressed fill was dizzying
+    // (အဝါရောင်ကြီးက မျက်စိမူးစေတယ်). Popup surfaces match each
+    // theme; selection is a gentle slate/blue/lavender highlight.
     val all = listOf(
         KeyboardTheme("Dark Navy", Color.rgb(24,26,38), Color.rgb(52,56,78), Color.rgb(70,76,105),
-            Color.WHITE, Color.rgb(160,170,200), Color.rgb(255,201,84), Color.rgb(32,35,52)),
+            Color.WHITE, Color.rgb(160,170,200), Color.rgb(196,174,132), Color.rgb(32,35,52),
+            popupBg = Color.rgb(62,68,96), popupSelectedBg = Color.rgb(92,102,142),
+            pressedBg = Color.rgb(82,88,118)),
         KeyboardTheme("Light", Color.rgb(238,240,245), Color.WHITE, Color.rgb(210,215,228),
-            Color.rgb(30,32,44), Color.rgb(110,118,140), Color.rgb(210,140,0), Color.rgb(226,230,240)),
+            Color.rgb(30,32,44), Color.rgb(110,118,140), Color.rgb(146,118,72), Color.rgb(226,230,240),
+            popupBg = Color.WHITE, popupSelectedBg = Color.rgb(205,216,238),
+            pressedBg = Color.rgb(218,224,238)),
         KeyboardTheme("Blue", Color.rgb(13,38,76), Color.rgb(28,66,120), Color.rgb(40,88,150),
-            Color.WHITE, Color.rgb(170,205,255), Color.rgb(255,201,84), Color.rgb(18,50,96)),
+            Color.WHITE, Color.rgb(170,205,255), Color.rgb(188,172,138), Color.rgb(18,50,96),
+            popupBg = Color.rgb(34,78,132), popupSelectedBg = Color.rgb(66,114,174),
+            pressedBg = Color.rgb(54,104,164)),
         KeyboardTheme("Purple", Color.rgb(42,20,72), Color.rgb(76,42,120), Color.rgb(98,58,148),
-            Color.WHITE, Color.rgb(215,195,255), Color.rgb(255,201,84), Color.rgb(54,28,90))
+            Color.WHITE, Color.rgb(215,195,255), Color.rgb(198,178,140), Color.rgb(54,28,90),
+            popupBg = Color.rgb(88,54,132), popupSelectedBg = Color.rgb(126,92,172),
+            pressedBg = Color.rgb(112,76,158))
     )
 }
 
@@ -134,6 +151,17 @@ object Prefs {
         c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("show_english", false)
     fun setShowEnglishLetters(c: Context, v: Boolean) =
         c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("show_english", v).apply()
+
+    /**
+     * Secondary (shift/long-press) letter on the key face: default OFF.
+     * Showing it on every key cluttered the main face
+     * (ကီးပင်မမျက်နှာပြင်ကို ရှုပ်နေစေတယ်); long-press popup still
+     * shows the alternatives. Settings switch can turn it back on.
+     */
+    fun showSecondaryLetters(c: Context) =
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("show_secondary", false)
+    fun setShowSecondaryLetters(c: Context, v: Boolean) =
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("show_secondary", v).apply()
 
     /**
      * Live-update hook: fires in the IME process as soon as any setting

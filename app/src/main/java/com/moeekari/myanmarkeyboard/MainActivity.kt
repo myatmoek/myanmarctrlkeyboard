@@ -13,7 +13,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val gold = Color.rgb(255, 201, 84)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 48, 48, 48)
@@ -94,12 +93,30 @@ class MainActivity : Activity() {
                 Prefs.setShowEnglishLetters(this@MainActivity, v)
             }
         })
+        root.addView(Switch(this).apply {
+            // Default OFF: secondary letters cluttered the key face.
+            // Long-press popup still shows them either way.
+            text = "ဒုတိယအက္ခရာ ပြရန်"; setTextColor(Color.WHITE)
+            isChecked = Prefs.showSecondaryLetters(this@MainActivity)
+            setOnCheckedChangeListener { _, v ->
+                Prefs.setShowSecondaryLetters(this@MainActivity, v)
+            }
+        })
+        root.addView(note("ပိတ်ထားရင် ကီးပေါ်မှာ အဓိကအက္ခရာတစ်ခုပဲ ရှင်းရှင်းပေါ်မယ်။ " +
+            "ဒုတိယအက္ခရာတွေကို ကီးကြာကြာနှိပ် popup မှာ ကြည့်လို့ရတယ်။"))
 
         root.addView(title("စမ်းရိုက်ရန်"))
         root.addView(EditText(this).apply {
             hint = getString(R.string.test_hint)
             setTextColor(Color.WHITE); setHintTextColor(Color.rgb(150, 160, 190))
             minLines = 3
+            // Multiline field: Enter must insert a new line here
+            // (စာကြောင်းနောက်တစ်ကြောင်း ကူးလို့ရရမယ်).
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION
+            gravity = android.view.Gravity.TOP
         })
         root.addView(note("Clipboard: ကူးထားတဲ့ စာနောက်ဆုံး ၅ ခုကို keyboard toolbar က 📋 မှာ သိမ်းထားပေးပါတယ်။"))
 
