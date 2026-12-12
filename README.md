@@ -1,4 +1,4 @@
-# မိုးဧကရီ Keyboard — Myanmar Unicode Keyboard (Source Code)
+# KM Keyboard — Myanmar Unicode Keyboard (Source Code)
 
 Android Myanmar Unicode keyboard, written in **Kotlin** with
 `InputMethodService` (IME) and a custom Canvas `KeyboardView`.
@@ -9,7 +9,7 @@ shift/long-press letters and English letters are hidden by default
 Settings, and long-press popup always shows the alternatives).
 Popup/preview colours are soft theme tones, never bright yellow.
 
-> App name is **မိုးဧကရီ Keyboard** — rename it any time in
+> App name is **KM Keyboard** — rename it any time in
 > `app/src/main/res/values/strings.xml` (`app_name`).
 > Package: `com.moeekari.myanmarkeyboard`
 
@@ -175,7 +175,7 @@ no voice typing.
 4. Connect a phone (USB debugging) or start an emulator
    (API 24+), then **Run ▶** the `app` configuration.
 5. On the phone: open the app → **Enable** → turn on
-   မိုးဧကရီ Keyboard → **Choose** → select it as the current keyboard.
+   KM Keyboard → **Choose** → select it as the current keyboard.
 6. For a release build, use **Build → Generate Signed App Bundle / APK**
    in Android Studio with your own keystore.
 

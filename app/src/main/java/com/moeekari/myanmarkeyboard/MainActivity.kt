@@ -31,7 +31,7 @@ class MainActivity : Activity() {
         }
 
         root.addView(title(getString(R.string.settings_title), 28f))
-        root.addView(note("၁။ Keyboard ကို အရင် Enable လုပ်ပါ။  ၂။ ပြီးရင် Choose မှာ မိုးဧကရီ Keyboard ကို ရွေးပါ။"))
+        root.addView(note("၁။ Keyboard ကို အရင် Enable လုပ်ပါ။  ၂။ ပြီးရင် Choose မှာ KM Keyboard ကို ရွေးပါ။"))
         root.addView(button(getString(R.string.enable_keyboard)) {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
         })

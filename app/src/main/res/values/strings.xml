@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">မိုးဧကရီ Keyboard</string>
-    <string name="settings_title">မိုးဧကရီ Keyboard ဆက်တင်</string>
+    <string name="app_name">KM Keyboard</string>
+    <string name="settings_title">KM Keyboard ဆက်တင်</string>
     <string name="enable_keyboard">Keyboard ကို ဖွင့်ရန် (Enable)</string>
     <string name="choose_keyboard">Keyboard ရွေးရန် (Choose)</string>
     <string name="theme">အရောင် Theme</string>
