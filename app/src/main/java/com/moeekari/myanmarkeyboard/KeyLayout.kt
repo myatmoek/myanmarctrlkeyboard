@@ -121,9 +121,35 @@ object Prefs {
     fun sound(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("sound", false)
     fun setSound(c: Context, v: Boolean) =
         c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("sound", v).apply()
-    /** 0.8 .. 1.3 multiplier */
+    /** 0.7 .. 1.4 multiplier. Same prefs file/key read by IME + settings. */
     fun keyHeightScale(c: Context) =
-        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getFloat("key_height", 1f)
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+            .getFloat("key_height", 1f).coerceIn(0.7f, 1.4f)
     fun setKeyHeightScale(c: Context, v: Float) =
-        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putFloat("key_height", v).apply()
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+            .putFloat("key_height", v.coerceIn(0.7f, 1.4f)).apply()
+
+    /** English letter on Myanmar keys: default OFF (clean Gboard look). */
+    fun showEnglishLetters(c: Context) =
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("show_english", false)
+    fun setShowEnglishLetters(c: Context, v: Boolean) =
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("show_english", v).apply()
+
+    /**
+     * Live-update hook: fires in the IME process as soon as any setting
+     * (slider in MainActivity, A-/A+ in toolbar) changes, so the open
+     * keyboard re-measures immediately instead of using a cached height.
+     * Caller must keep a strong reference to [listener].
+     */
+    fun registerListener(
+        c: Context,
+        listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener
+    ) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        .registerOnSharedPreferenceChangeListener(listener)
+
+    fun unregisterListener(
+        c: Context,
+        listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener
+    ) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        .unregisterOnSharedPreferenceChangeListener(listener)
 }

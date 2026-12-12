@@ -14,16 +14,20 @@ import android.view.inputmethod.EditorInfo
 /**
  * Myanmar Unicode IME.
  *
- * Typing order: characters are committed exactly in the order the user
- * taps them, which is Unicode logical order:
- * consonant -> medials (ျ ြ ွ ှ) -> vowel signs -> tone marks.
- * Stacked consonants (ပါဌ်ဆင့်): consonant + ္ + consonant, e.g. က + ္ + က = က္က.
- * Kinzi is typed in logical order as in standard Unicode text.
- * No reordering is performed, so stored text stays correct Unicode.
+ * Typing order (မြန်မာစာရေးနည်း): သဝေထိုး (ေ) ကို ဗျည်းရှေ့က
+ * အရင်ရိုက်လို့ရတယ် — ေ+က=ကေ, ေ+က+ျ=ကျေ, ေ+က+ြ+ာ=ကြော,
+ * ေ+မ+ွ+ှ+း=မွှေး. [MyanmarComposer] holds the syllable as
+ * composing text and stores it in correct Unicode logical order:
+ * consonant (+္+stacked) -> medials (ျ ြ ွ ှ) -> ေ -> vowel signs
+ * -> asat/kinzi -> tones. Consonant-first typing (က+ေ) also works.
+ * Stacked (ပါဌ်ဆင့်): က + ္ + က = က္က. Kinzi: မ+င+်+္+ဂ+လ+ာ
+ * = မင်္ဂလာ.
  */
 class MyanmarImeService : InputMethodService(), KeyboardListener {
 
     private var keyboardView: KeyboardView? = null
+    private val composer = MyanmarComposer()
+    /** Committed part of the word being typed (for suggestions). */
     private var currentWord = StringBuilder()
     private var clipboardManager: ClipboardManager? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
@@ -49,8 +53,56 @@ class MyanmarImeService : InputMethodService(), KeyboardListener {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        currentWord.clear()
-        keyboardView?.let { it.suggestions = emptyList(); refreshClipboard(it); it.refresh() }
+        composer.reset(); currentWord.clear()
+        // Re-read prefs (theme/height) every time the keyboard shows,
+        // so a slider change in Settings applies without reinstall.
+        keyboardView?.let {
+            it.suggestions = emptyList(); refreshClipboard(it); it.refresh()
+        }
+        resizeImeWindow()
+    }
+
+    override fun onWindowShown() {
+        super.onWindowShown()
+        keyboardView?.refresh()
+        resizeImeWindow()
+    }
+
+    /**
+     * Force the IME window to re-measure at the current key-height
+     * scale. Without this the window keeps its old height and the
+     * Settings slider / toolbar A-/A+ appear to do nothing.
+     */
+    private fun resizeImeWindow() {
+        val view = keyboardView ?: return
+        view.layoutParams = android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        view.requestLayout()
+        try {
+            window?.window?.setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        } catch (e: Exception) { /* window not ready yet; next show resizes */ }
+    }
+
+    override fun onKeyboardSizeChanged() = resizeImeWindow()
+
+    /** Commit any pending composing syllable (e.g. ေ typed first). */
+    override fun onFlushComposing() = flushComposer()
+
+    private fun flushComposer() {
+        if (!composer.hasPending) return
+        val text = composer.flush()
+        val ic = currentInputConnection
+        if (ic != null) {
+            // Composing text already shows the correct Unicode syllable;
+            // finishing keeps it. Fall back to commit if needed.
+            if (!ic.finishComposingText()) ic.commitText(text, 1)
+        }
+        currentWord.append(text)
     }
 
     private fun captureClipboard() {
@@ -74,24 +126,44 @@ class MyanmarImeService : InputMethodService(), KeyboardListener {
 
     private fun updateSuggestions() {
         keyboardView?.let {
-            it.suggestions = SuggestionEngine.suggest(currentWord.toString())
+            it.suggestions =
+                SuggestionEngine.suggest(currentWord.toString() + composer.composingText)
             it.refresh()
         }
     }
 
     override fun onChar(text: String) {
-        currentInputConnection?.commitText(text, 1)
-        if (text == " " || text == "။" || text == "၊") currentWord.clear()
-        else currentWord.append(text)
+        val ic = currentInputConnection ?: return
+        val isSyllableChar = text.length == 1 &&
+            MyanmarComposer.isMyanmarSyllableChar(text[0])
+        if (isSyllableChar) {
+            val r = composer.input(text)
+            if (r.commit.isNotEmpty()) {
+                ic.commitText(r.commit, 1)
+                currentWord.append(r.commit)
+            }
+            if (r.composing.isNotEmpty()) ic.setComposingText(r.composing, 1)
+            else if (r.commit.isEmpty()) ic.finishComposingText()
+        } else {
+            // Space-like, punctuation ၊ ။, digits, emoji, Latin, paste text:
+            // flush pending ေ/syllable first, in correct Unicode order.
+            flushComposer()
+            ic.commitText(text, 1)
+            if (text == " " || text == "။" || text == "၊" ||
+                text.any { !MyanmarComposer.isMyanmarSyllableChar(it) && it != ' ' }
+            ) currentWord.clear() else currentWord.append(text)
+        }
         updateSuggestions()
     }
 
     override fun onSpace() {
+        flushComposer()
         currentInputConnection?.commitText(" ", 1)
         currentWord.clear(); updateSuggestions()
     }
 
     override fun onEnter() {
+        flushComposer()
         val ic = currentInputConnection ?: return
         val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
         if (action != null && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
@@ -104,14 +176,40 @@ class MyanmarImeService : InputMethodService(), KeyboardListener {
 
     override fun onBackspace() {
         val ic = currentInputConnection ?: return
+        // 1) Delete last typed unit of the composing syllable first
+        //    (e.g. pending ေ, or medial after ေ+က+ျ -> ကေ).
+        val r = composer.backspace()
+        if (r != null) {
+            if (r.composing.isEmpty()) ic.finishComposingText()
+            else ic.setComposingText(r.composing, 1)
+            updateSuggestions()
+            return
+        }
+        // 2) Otherwise delete committed text: selection, else one
+        //    grapheme cluster (whole Myanmar syllable, not one mark).
         val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) ic.commitText("", 1)
-        else ic.deleteSurroundingText(1, 0)
+        if (!selected.isNullOrEmpty()) {
+            ic.commitText("", 1)
+        } else {
+            val before = ic.getTextBeforeCursor(32, 0)?.toString().orEmpty()
+            ic.deleteSurroundingText(lastClusterLength(before), 0)
+        }
         if (currentWord.isNotEmpty()) currentWord.deleteCharAt(currentWord.lastIndex)
         updateSuggestions()
     }
 
+    private fun lastClusterLength(before: String): Int {
+        if (before.isEmpty()) return 1
+        val it = java.text.BreakIterator.getCharacterInstance()
+        it.setText(before)
+        val end = it.last()
+        val start = it.previous()
+        return if (start >= 0) maxOf(1, end - start) else 1
+    }
+
     override fun onDeleteWord() {
+        composer.reset()
+        currentInputConnection?.finishComposingText()
         val ic = currentInputConnection ?: return
         val before = ic.getTextBeforeCursor(64, 0)?.toString() ?: return
         if (before.isEmpty()) return
@@ -124,12 +222,16 @@ class MyanmarImeService : InputMethodService(), KeyboardListener {
 
     override fun onSuggestion(word: String) {
         val ic = currentInputConnection ?: return
+        val composingLen = composer.composingText.length
+        composer.reset()
+        if (composingLen > 0) ic.setComposingText("", 1)
         if (currentWord.isNotEmpty()) ic.deleteSurroundingText(currentWord.length, 0)
         ic.commitText("$word ", 1)
         currentWord.clear(); updateSuggestions()
     }
 
     override fun onPasteClipboard(text: String) {
+        flushComposer()
         currentInputConnection?.commitText(text, 1)
         currentWord.clear(); updateSuggestions()
     }

@@ -21,6 +21,10 @@ interface KeyboardListener {
     fun onDeleteClipboard(text: String)
     fun onSuggestion(word: String)
     fun onKeyFeedback()
+    /** Flush pending composing syllable (ေ-first) before mode change. */
+    fun onFlushComposing()
+    /** Key-height pref changed: IME window must re-measure/resize. */
+    fun onKeyboardSizeChanged()
 }
 
 /**
@@ -94,10 +98,41 @@ class KeyboardView @JvmOverloads constructor(
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
-    private val toolbarH get() = dp(46f)
+    // Live settings updates: slider / A-/A+ change -> re-measure at once.
+    // (Bug fix: previously nothing told the open IME window to resize,
+    // so the height slider appeared to do nothing.)
+    private val prefsListener =
+        android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            post { requestLayout(); invalidate(); listener?.onKeyboardSizeChanged() }
+        }
+
+    init { Prefs.registerListener(context, prefsListener) }
+
+    override fun onDetachedFromWindow() {
+        Prefs.unregisterListener(context, prefsListener)
+        super.onDetachedFromWindow()
+    }
+
+    private val toolbarH get() = dp(44f)
     private val suggestionH get() = if (suggestions.isEmpty()) 0f else dp(42f)
     private val rowH get() = dp(56f) * Prefs.keyHeightScale(context)
-    private val gap get() = dp(6f)
+    private val gap get() = dp(7f)
+
+    /** A− / A+ in toolbar: persist new scale and resize immediately. */
+    private fun resizeKeyboard(delta: Float) {
+        Prefs.setKeyHeightScale(context, Prefs.keyHeightScale(context) + delta)
+        requestLayout(); invalidate()
+        listener?.onKeyboardSizeChanged()
+    }
+
+    /**
+     * Combining vowel/medial marks rendered alone get a dotted circle
+     * (◌ျ ◌ိ) from the shaping engine — cluttered. Prefixing ZWNJ gives
+     * the mark an invisible base so it draws cleanly as ျ ိ ေ …
+     * Display only; the committed character is unchanged.
+     */
+    private fun cleanLabel(s: String): String =
+        if (s.length == 1 && s[0] in COMBINING_MARKS) "\u200C" + s else s
 
     fun setMode(newMode: Mode) {
         if (newMode != Mode.EMOJI && newMode != Mode.CLIPBOARD) previousMode = newMode
@@ -177,15 +212,18 @@ class KeyboardView @JvmOverloads constructor(
     private fun drawToolbar(canvas: Canvas, t: KeyboardTheme) {
         paint.color = t.toolbarBg
         canvas.drawRect(0f, 0f, width.toFloat(), toolbarH, paint)
-        val items = listOf("📋" to "clip", "😊" to "emoji", "🌐" to "lang", "⚙" to "settings")
-        val bw = dp(58f); var x = gap
+        val items = listOf(
+            "📋" to "clip", "😊" to "emoji", "🌐" to "lang",
+            "A−" to "smaller", "A+" to "bigger", "⚙" to "settings"
+        )
+        val bw = dp(50f); var x = gap
         val rects = mutableListOf<Pair<String, RectF>>()
         for ((icon, id) in items) {
             val r = RectF(x, dp(5f), x + bw, toolbarH - dp(5f))
             rects.add(id to r)
             paint.color = t.keyBg
             canvas.drawRoundRect(r, dp(12f), dp(12f), paint)
-            drawCentered(canvas, icon, r.centerX(), r.centerY(), dp(22f), t.text, bold = false)
+            drawCentered(canvas, icon, r.centerX(), r.centerY(), dp(19f), t.text, bold = false)
             x += bw + gap
         }
         toolbarRects = rects
@@ -235,18 +273,19 @@ class KeyboardView @JvmOverloads constructor(
             Color.rgb(24, 26, 38) else t.text
         val label = displayChar(p.key)
         val size = when {
-            p.key.type == KeyType.SPACE -> dp(19f)
-            label.length > 2 -> dp(17f)
-            else -> dp(25f)
+            p.key.type == KeyType.SPACE -> dp(18f)
+            label.length > 2 -> dp(16f)
+            else -> dp(23f)
         }
-        drawCentered(canvas, label, p.rect.centerX(), p.rect.centerY() + dp(2f), size, mainColor, bold = true)
-        // small gold shift char, top-right
+        drawCentered(canvas, cleanLabel(label), p.rect.centerX(), p.rect.centerY() + dp(2f), size, mainColor, bold = true)
+        // small gold shift/long-press char, top-right corner, clear of main
         if (p.key.type == KeyType.CHAR && p.key.shift.isNotEmpty() && !shiftOn && !capsLock) {
-            drawCentered(canvas, p.key.shift, p.rect.right - dp(13f), p.rect.top + dp(14f), dp(14f), t.accent, bold = true)
+            drawCentered(canvas, cleanLabel(p.key.shift), p.rect.right - dp(11f), p.rect.top + dp(12f), dp(11.5f), t.accent, bold = true)
         }
-        // small English letter, bottom-left
-        if (p.key.eng.isNotEmpty()) {
-            drawCentered(canvas, p.key.eng, p.rect.left + dp(11f), p.rect.bottom - dp(11f), dp(11f), t.subText, bold = false)
+        // English letter bottom-left: optional setting, default OFF
+        // (Gboard Myanmar keys don't show it — less clutter).
+        if (p.key.eng.isNotEmpty() && Prefs.showEnglishLetters(context)) {
+            drawCentered(canvas, p.key.eng, p.rect.left + dp(10f), p.rect.bottom - dp(10f), dp(10f), t.subText, bold = false)
         }
     }
 
@@ -263,7 +302,7 @@ class KeyboardView @JvmOverloads constructor(
         paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(2f); paint.color = t.accent
         canvas.drawRoundRect(r, dp(18f), dp(18f), paint)
         paint.style = Paint.Style.FILL
-        drawCentered(canvas, displayChar(p.key), r.centerX(), r.centerY(), dp(42f), t.text, bold = true)
+        drawCentered(canvas, cleanLabel(displayChar(p.key)), r.centerX(), r.centerY(), dp(40f), t.text, bold = true)
     }
 
     private fun popupRects(p: Placed): List<RectF> {
@@ -294,7 +333,7 @@ class KeyboardView @JvmOverloads constructor(
                 val sel = RectF(r.left + dp(4f), r.top + dp(5f), r.right - dp(4f), r.bottom - dp(5f))
                 canvas.drawRoundRect(sel, dp(14f), dp(14f), paint)
             }
-            drawCentered(canvas, ch, r.centerX(), r.centerY(),
+            drawCentered(canvas, cleanLabel(ch), r.centerX(), r.centerY(),
                 if (i == popupIndex) dp(36f) else dp(28f),
                 if (i == popupIndex) Color.rgb(24, 26, 38) else t.text, bold = true)
         }
@@ -338,10 +377,14 @@ class KeyboardView @JvmOverloads constructor(
                 toolbarRects.firstOrNull { it.second.contains(x, y) }?.let {
                     listener?.onKeyFeedback()
                     when (it.first) {
-                        "clip" -> setMode(if (mode == Mode.CLIPBOARD) previousMode else Mode.CLIPBOARD)
-                        "emoji" -> setMode(if (mode == Mode.EMOJI) previousMode else Mode.EMOJI)
-                        "lang" -> toggleLanguage()
-                        "settings" -> listener?.onOpenSettings()
+                        "clip" -> { listener?.onFlushComposing()
+                            setMode(if (mode == Mode.CLIPBOARD) previousMode else Mode.CLIPBOARD) }
+                        "emoji" -> { listener?.onFlushComposing()
+                            setMode(if (mode == Mode.EMOJI) previousMode else Mode.EMOJI) }
+                        "lang" -> { listener?.onFlushComposing(); toggleLanguage() }
+                        "smaller" -> resizeKeyboard(-0.05f)
+                        "bigger" -> resizeKeyboard(+0.05f)
+                        "settings" -> { listener?.onFlushComposing(); listener?.onOpenSettings() }
                     }
                     return true
                 }
@@ -422,12 +465,12 @@ class KeyboardView @JvmOverloads constructor(
                 else { shiftOn = !shiftOn; if (!shiftOn) capsLock = false }
                 lastShiftTap = now
             }
-            KeyType.SYM -> setMode(Mode.SYMBOLS)
-            KeyType.ABC -> setMode(previousMode)
-            KeyType.LANG -> toggleLanguage()
-            KeyType.EMOJI -> setMode(Mode.EMOJI)
-            KeyType.CLIPBOARD -> setMode(Mode.CLIPBOARD)
-            KeyType.SETTINGS -> listener?.onOpenSettings()
+            KeyType.SYM -> { listener?.onFlushComposing(); setMode(Mode.SYMBOLS) }
+            KeyType.ABC -> { listener?.onFlushComposing(); setMode(previousMode) }
+            KeyType.LANG -> { listener?.onFlushComposing(); toggleLanguage() }
+            KeyType.EMOJI -> { listener?.onFlushComposing(); setMode(Mode.EMOJI) }
+            KeyType.CLIPBOARD -> { listener?.onFlushComposing(); setMode(Mode.CLIPBOARD) }
+            KeyType.SETTINGS -> { listener?.onFlushComposing(); listener?.onOpenSettings() }
         }
         invalidate()
     }
@@ -445,4 +488,11 @@ class KeyboardView @JvmOverloads constructor(
         canvas.drawText(s, x, cy - (fm.ascent + fm.descent) / 2, textPaint)
     }
     private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    companion object {
+        private val COMBINING_MARKS = setOf(
+            'ျ', 'ြ', 'ွ', 'ှ', 'ိ', 'ီ', 'ု', 'ူ', 'ေ', 'ဲ',
+            'ံ', '့', 'း', '်', '္', 'ာ', 'ါ'
+        )
+    }
 }

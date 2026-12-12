@@ -39,21 +39,62 @@ the bottom-left.
   Blue, Purple — selectable in Settings, persisted
 - **Settings**: enable/choose keyboard buttons, theme picker,
   vibration toggle, key-sound toggle, key-height slider, test field
-- Toolbar: 📋 clipboard · 😊 emoji · 🌐 language · ⚙ settings
+- Toolbar: 📋 clipboard · 😊 emoji · 🌐 language · A−/A+ size · ⚙ settings
 
 **Not included (by request):** no Zawgyi↔Unicode converter,
 no voice typing.
 
 ## Myanmar typing order / စာရိုက်တဲ့ အစဉ်
 
-Characters are committed in exactly the order tapped — Unicode
-logical order: consonant → medials (ျ ြ ွ ှ) → vowel signs → tone
-marks. No reordering is done, so the stored text is correct Unicode.
+မြန်မာစာရေးနည်းအတိုင်း **သဝေထိုး (ေ) ကို ဗျည်းရှေ့က အရင်
+ရိုက်လို့ရပါတယ်**။ သိမ်းတဲ့အခါ Unicode logical order အမှန်နဲ့
+အလိုအလျောက် စီပေးပါတယ် (`MyanmarComposer.kt`):
 
-- Stacked consonants (ပါဌ်ဆင့်): consonant + **္** + consonant,
-  e.g. က + ္ + က = **က္က** (္ is Shift/long-press of ်)
-- Kinzi (ကင်းစီး) is typed in standard Unicode logical order.
+| ရိုက်တဲ့အစဉ် | ရတဲ့စာ |
+|---|---|
+| ေ + က | ကေ |
+| ေ + က + ျ | ကျေ |
+| ေ + က + ြ + ာ | ကြော |
+| ေ + မ + ွ + ှ + း | မွှေး |
+| ေ + သ + ာ + က + ြ + ာ | သောကြာ |
+| ေ + မ + ေ + မ | မေမေ |
+| က + ေ (ဗျည်းအရင်) | ကေ |
+
+- Stored order: consonant (+ **္** + stacked) → medials
+  (ျ ြ ွ ှ) → **ေ** → vowel signs → asat/kinzi → tones (ံ ့ း)
+- Stacked (ပါဌ်ဆင့်): က + **္** + က = **က္က**
+  (္ is Shift/long-press of ်)
+- Kinzi (ကင်းစီး): မ + င + ် + ္ + ဂ + လ + ာ = **မင်္ဂလာ**
 - Example: မ + ြ + ိ + ု + ့ = **မြို့**
+- Backspace deletes the last typed unit of the composing syllable
+  first (pending ေ included), then whole grapheme clusters.
+- Space / ၊ / ။ / Enter / emoji / language switch flushes the
+  pending syllable first, in correct Unicode order.
+
+## Changelog
+
+### 2026-12-12 fix
+- **သဝေထိုး ရှေ့ကရိုက်မရတာ ပြင်**: new `MyanmarComposer.kt`
+  visual-order composing engine (see typing table above), wired
+  into `MyanmarImeService` with `setComposingText`. Tests:
+  `app/src/test/.../MyanmarComposerTest.kt` — all cases pass
+  (run standalone with kotlinc, no Android needed).
+- **အရွယ်အစားချိန်တာ အလုပ်မလုပ်တာ ပြင်**: root cause was the
+  open IME window never re-measuring — the slider wrote the pref
+  but nothing told the keyboard window to resize. Now:
+  Settings slider (70%–140%, with % label) → `Prefs`
+  (`moe_ekari_keyboard` / `key_height`) → `KeyboardView` prefs
+  listener → `requestLayout()` + `MyanmarImeService.resizeImeWindow()`
+  (window `setLayout(MATCH_PARENT, WRAP_CONTENT)`); prefs also
+  re-read in `onStartInputView`/`onWindowShown`. Toolbar **A− / A+**
+  buttons resize live too.
+- **Design cleanup (ရှပ်နေတာ ပြင်)**: dotted circle ◌ removed
+  from vowel/medial key labels (ZWNJ display prefix, committed
+  char unchanged); English letter on Myanmar keys now optional,
+  **default OFF** (Settings switch); gold shift/long-press char
+  smaller (11.5dp, top-right corner, clear of main char); main
+  char 25dp→23dp; key gap 6dp→7dp; toolbar icons tidier
+  (50dp buttons, 19dp icons) with A−/A+ added.
 
 ## How to open / build in Android Studio
 
@@ -85,6 +126,7 @@ myanmar-keyboard/
         ├── java/com/moeekari/myanmarkeyboard/
         │   ├── MyanmarImeService.kt   IME service, clipboard listener,
         │   │                          suggestions, vibration/sound
+│   │   ├── MyanmarComposer.kt  သဝေထိုး-first composing engine
         │   ├── KeyboardView.kt        Canvas keyboard, key preview,
         │   │                          long-press popup, panels, toolbar
         │   ├── KeyLayout.kt           Myanmar/English/symbol layouts,

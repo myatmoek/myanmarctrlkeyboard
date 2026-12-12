@@ -64,16 +64,35 @@ class MainActivity : Activity() {
         })
 
         root.addView(title(getString(R.string.key_height)))
+        // 70% .. 140%. Writing the pref fires the IME's prefs listener,
+        // so an open keyboard resizes live; it also re-reads on show.
+        val heightLabel = note("")
+        fun showHeight(scale: Float) {
+            heightLabel.text = "ကီးဘုတ် အရွယ်: ${(scale * 100).toInt()}%  " +
+                "(keyboard toolbar က A− / A+ နဲ့လည်း ချိန်လို့ရတယ်)"
+        }
+        showHeight(Prefs.keyHeightScale(this))
+        root.addView(heightLabel)
         root.addView(SeekBar(this).apply {
-            max = 50 // 0.8x .. 1.3x
-            progress = ((Prefs.keyHeightScale(this@MainActivity) - 0.8f) * 100).toInt().coerceIn(0, 50)
+            max = 70 // 0.7x .. 1.4x
+            progress = ((Prefs.keyHeightScale(this@MainActivity) - 0.7f) * 100)
+                .toInt().coerceIn(0, 70)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                    Prefs.setKeyHeightScale(this@MainActivity, 0.8f + p / 100f)
+                    val scale = 0.7f + p / 100f
+                    Prefs.setKeyHeightScale(this@MainActivity, scale)
+                    showHeight(scale)
                 }
                 override fun onStartTrackingTouch(sb: SeekBar?) = Unit
                 override fun onStopTrackingTouch(sb: SeekBar?) = Unit
             })
+        })
+        root.addView(Switch(this).apply {
+            text = "မြန်မာကီးပေါ် English စာလုံး ပြမယ်"; setTextColor(Color.WHITE)
+            isChecked = Prefs.showEnglishLetters(this@MainActivity)
+            setOnCheckedChangeListener { _, v ->
+                Prefs.setShowEnglishLetters(this@MainActivity, v)
+            }
         })
 
         root.addView(title("စမ်းရိုက်ရန်"))
