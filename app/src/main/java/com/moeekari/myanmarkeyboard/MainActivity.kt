@@ -16,14 +16,14 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 48, 48, 48)
-            setBackgroundColor(Color.rgb(24, 26, 38))
+            setBackgroundColor(Color.rgb(248, 249, 250)) // Gboard Light settings
         }
         fun title(text: String, size: Float = 24f) = TextView(this).apply {
-            this.text = text; textSize = size; setTextColor(Color.WHITE)
+            this.text = text; textSize = size; setTextColor(Color.rgb(32, 33, 36))
             setPadding(0, 24, 0, 12)
         }
         fun note(text: String) = TextView(this).apply {
-            this.text = text; textSize = 15f; setTextColor(Color.rgb(190, 198, 225))
+            this.text = text; textSize = 15f; setTextColor(Color.rgb(95, 99, 104))
             setPadding(0, 6, 0, 12)
         }
         fun button(text: String, action: () -> Unit) = Button(this).apply {
@@ -43,21 +43,22 @@ class MainActivity : Activity() {
         val themeGroup = RadioGroup(this)
         Themes.all.forEachIndexed { index, theme ->
             themeGroup.addView(RadioButton(this).apply {
-                text = theme.name; setTextColor(Color.WHITE)
+                text = theme.name; setTextColor(Color.rgb(32, 33, 36))
                 isChecked = Prefs.themeIndex(this@MainActivity) == index
                 setOnClickListener { Prefs.setThemeIndex(this@MainActivity, index) }
             })
         }
         root.addView(themeGroup)
+        root.addView(note("အရောင်ပျော့ Gboard ပုံစံတွေပါ — Light က အဓိက၊ Dark ကလည်း မရင့်ပါဘူး။"))
 
         root.addView(title("အခြား ဆက်တင်"))
         root.addView(Switch(this).apply {
-            text = getString(R.string.vibration); setTextColor(Color.WHITE)
+            text = getString(R.string.vibration); setTextColor(Color.rgb(32, 33, 36))
             isChecked = Prefs.vibration(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setVibration(this@MainActivity, v) }
         })
         root.addView(Switch(this).apply {
-            text = getString(R.string.sound); setTextColor(Color.WHITE)
+            text = getString(R.string.sound); setTextColor(Color.rgb(32, 33, 36))
             isChecked = Prefs.sound(this@MainActivity)
             setOnCheckedChangeListener { _, v -> Prefs.setSound(this@MainActivity, v) }
         })
@@ -87,7 +88,7 @@ class MainActivity : Activity() {
             })
         })
         root.addView(Switch(this).apply {
-            text = "မြန်မာကီးပေါ် English စာလုံး ပြမယ်"; setTextColor(Color.WHITE)
+            text = "မြန်မာကီးပေါ် English စာလုံး ပြမယ်"; setTextColor(Color.rgb(32, 33, 36))
             isChecked = Prefs.showEnglishLetters(this@MainActivity)
             setOnCheckedChangeListener { _, v ->
                 Prefs.setShowEnglishLetters(this@MainActivity, v)
@@ -96,7 +97,7 @@ class MainActivity : Activity() {
         root.addView(Switch(this).apply {
             // Default OFF: secondary letters cluttered the key face.
             // Long-press popup still shows them either way.
-            text = "ဒုတိယအက္ခရာ ပြရန်"; setTextColor(Color.WHITE)
+            text = "ဒုတိယအက္ခရာ ပြရန်"; setTextColor(Color.rgb(32, 33, 36))
             isChecked = Prefs.showSecondaryLetters(this@MainActivity)
             setOnCheckedChangeListener { _, v ->
                 Prefs.setShowSecondaryLetters(this@MainActivity, v)
@@ -108,7 +109,7 @@ class MainActivity : Activity() {
         root.addView(title("စမ်းရိုက်ရန်"))
         root.addView(EditText(this).apply {
             hint = getString(R.string.test_hint)
-            setTextColor(Color.WHITE); setHintTextColor(Color.rgb(150, 160, 190))
+            setTextColor(Color.rgb(32, 33, 36)); setHintTextColor(Color.rgb(128, 134, 139))
             minLines = 3
             // Multiline field: Enter must insert a new line here
             // (စာကြောင်းနောက်တစ်ကြောင်း ကူးလို့ရရမယ်).
@@ -118,7 +119,9 @@ class MainActivity : Activity() {
             imeOptions = android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION
             gravity = android.view.Gravity.TOP
         })
-        root.addView(note("Clipboard: ကူးထားတဲ့ စာနောက်ဆုံး ၅ ခုကို keyboard toolbar က 📋 မှာ သိမ်းထားပေးပါတယ်။"))
+        root.addView(note("Clipboard: ကူးထားတဲ့ စာနောက်ဆုံး ၅ ခုကို keyboard toolbar က 📋 မှာ သိမ်းထားပေးပါတယ်။ " +
+            "မြန်မာ-English ပြောင်းဖို့ spacebar ဘေးက 🌐 ကိုနှိပ်ပါ၊ spacebar ကို ပွတ်ဆွဲ / ကြာကြာနှိပ်လည်းရပါတယ်။ " +
+            "Emoji panel ကနေ စာရိုက်တာပြန်သွားဖို့ အောက်ဘယ်ဘက်က ⌨ ABC ကိုနှိပ်ပါ။"))
 
         setContentView(ScrollView(this).apply { addView(root) })
     }

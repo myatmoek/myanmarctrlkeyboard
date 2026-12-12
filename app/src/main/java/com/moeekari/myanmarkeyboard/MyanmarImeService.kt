@@ -128,6 +128,17 @@ class MyanmarImeService : InputMethodService(), KeyboardListener {
 
     override fun onKeyboardSizeChanged() = resizeImeWindow()
 
+    /**
+     * System Back while a panel is open returns to the typing
+     * keyboard instead of closing the IME (Gboard behaviour).
+     * In typing mode Back keeps its normal system meaning.
+     */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (keyCode == android.view.KeyEvent.KEYCODE_BACK &&
+            keyboardView?.handleBack() == true) return true
+        return super.onKeyDown(keyCode, event)
+    }
+
     /** Commit any pending composing syllable (e.g. ေ typed first). */
     override fun onFlushComposing() = flushComposer()
 

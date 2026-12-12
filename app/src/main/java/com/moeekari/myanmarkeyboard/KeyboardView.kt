@@ -28,13 +28,21 @@ interface KeyboardListener {
 }
 
 /**
- * Custom Canvas keyboard matching the Gboard-style design:
- * dark navy, rounded keys, one clean main character per key
- * (secondary shift/long-press letter hidden by default — it
- * cluttered the face; long-press popup still shows alternatives),
- * magnified key preview and a soft theme-matched long-press popup
- * bubble (slide to select, release to commit). No bright yellow
- * fills: popup/pressed/selected colours are gentle theme tones.
+ * Custom Canvas keyboard, near-identical to Gboard in look and
+ * behaviour (fifth fix):
+ *  - soft Gboard palettes (Light default / Soft Dark / pastels),
+ *    flat rounded-rectangle keys, small gaps, subtle border,
+ *    one clean main character per key (secondary hidden default)
+ *  - bottom row ?123 | , | 🌐 | Space | . | Enter — language
+ *    switch in the thumb zone; swipe or long-press the spacebar
+ *    also toggles Myanmar <-> English
+ *  - emoji/clipboard panels have a Gboard-style bottom bar with a
+ *    big ⌨ ABC return button (bottom-left) and ⌫ (bottom-right),
+ *    so getting back to typing is one obvious tap; system Back
+ *    also returns to typing (see handleBack / IME onKeyDown)
+ *  - suggestion strip Gboard-style text with dividers, fixed
+ *    height (no နိမ့်/မြင့် jumping while typing)
+ * Magnified preview + soft long-press popup bubble as before.
  */
 class KeyboardView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
@@ -61,6 +69,13 @@ class KeyboardView @JvmOverloads constructor(
     private var emojiRects: List<Pair<String, RectF>> = emptyList()
     private var clipRects: List<Pair<String, RectF>> = emptyList()
     private var clipDeleteRects: List<Pair<String, RectF>> = emptyList()
+    // Panel (emoji/clipboard) Gboard bottom bar + emoji category tabs.
+    private var panelReturnRect: RectF? = null   // ⌨ ABC, bottom-left
+    private var panelBackspaceRect: RectF? = null // ⌫, bottom-right
+    private var panelSpaceRect: RectF? = null
+    private var categoryRects: List<Pair<Int, RectF>> = emptyList()
+    private var emojiCategory = 0 // 0 = 🕘 recent, 1.. = Layouts.emojiCategories
+    private var panelBackspaceRepeating = false
 
     private var pressed: Placed? = null
     private var popupKey: Placed? = null
@@ -70,6 +85,7 @@ class KeyboardView @JvmOverloads constructor(
     private var downTime = 0L
     private var lastShiftTap = 0L
     private var backspaceRepeating = false
+    private var spaceLongPressed = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val longPressRunnable = Runnable {
@@ -85,8 +101,26 @@ class KeyboardView @JvmOverloads constructor(
                 listener?.onKeyFeedback()
                 invalidate()
             }
+            // Gboard: long-press spacebar switches language.
+            KeyType.SPACE -> {
+                spaceLongPressed = true
+                listener?.onKeyFeedback(); listener?.onFlushComposing()
+                toggleLanguage(); invalidate()
+            }
             else -> Unit
         }
+    }
+    private val panelBackspaceRepeat = object : Runnable {
+        override fun run() {
+            if (panelBackspaceRepeating) {
+                listener?.onBackspace()
+                handler.postDelayed(this, 55)
+            }
+        }
+    }
+    private val panelBackspaceLongPress = Runnable {
+        panelBackspaceRepeating = true
+        handler.post(panelBackspaceRepeat)
     }
     private val backspaceRepeat = object : Runnable {
         override fun run() {
@@ -131,7 +165,8 @@ class KeyboardView @JvmOverloads constructor(
     // (A-/A+, slider) does.
     private val suggestionH get() = dp(42f)
     private val rowH get() = dp(56f) * Prefs.keyHeightScale(context)
-    private val gap get() = dp(7f)
+    // Gboard small gaps between flat keys.
+    private val gap get() = dp(4f)
 
     /** A− / A+ in toolbar: persist new scale and resize immediately. */
     private fun resizeKeyboard(delta: Float) {
@@ -150,13 +185,41 @@ class KeyboardView @JvmOverloads constructor(
         if (s.length == 1 && s[0] in COMBINING_MARKS) "\u200C" + s else s
 
     fun setMode(newMode: Mode) {
-        if (newMode != Mode.EMOJI && newMode != Mode.CLIPBOARD) previousMode = newMode
+        // previousMode = last TYPING mode only (Myanmar/English), so
+        // ⌨ ABC / Back from emoji, clipboard or symbols always lands
+        // on typing keys, never back on another panel.
+        if (newMode == Mode.MYANMAR || newMode == Mode.ENGLISH) previousMode = newMode
         mode = newMode
         requestLayout(); invalidate()
     }
     fun toggleLanguage() {
-        setMode(if (mode == Mode.MYANMAR) Mode.ENGLISH else Mode.MYANMAR)
+        val currentIsMyanmar = when (mode) {
+            Mode.MYANMAR -> true
+            Mode.ENGLISH -> false
+            else -> previousMode != Mode.ENGLISH
+        }
+        setMode(if (GboardLogic.toggledIsMyanmar(currentIsMyanmar))
+            Mode.MYANMAR else Mode.ENGLISH)
         shiftOn = false; capsLock = false
+    }
+
+    /** One-tap return from emoji/clipboard/symbols to typing keys. */
+    fun returnToTyping() {
+        listener?.onFlushComposing()
+        setMode(previousMode)
+        invalidate()
+    }
+
+    /**
+     * System Back: in emoji/clipboard/symbols it returns to the
+     * typing keyboard instead of closing the IME (Gboard behaviour;
+     * emoji သုံးပြီးရင် စာရိုက်တာ ပြန်ဖော်ရခက်တာ ပြင်).
+     * Returns true if consumed.
+     */
+    fun handleBack(): Boolean {
+        if (!GboardLogic.backReturnsToTyping(mode.name)) return false
+        returnToTyping()
+        return true
     }
     /** Redraw only — must NOT re-measure (height stays fixed typing). */
     fun refresh() { invalidate() }
@@ -170,29 +233,60 @@ class KeyboardView @JvmOverloads constructor(
         setMeasuredDimension(w, h)
     }
 
+    /** Gboard panel bottom bar rects, in the last (5th) row slot. */
+    private fun layoutPanelBottomBar(yTop: Float) {
+        val w = width.toFloat()
+        val y = yTop + 4 * (rowH + gap)
+        val abcW = w * 0.22f; val bsW = w * 0.18f
+        panelReturnRect = RectF(gap, y, gap + abcW, y + rowH)
+        panelBackspaceRect = RectF(w - gap - bsW, y, w - gap, y + rowH)
+        panelSpaceRect = RectF(gap + abcW + gap, y, w - gap - bsW - gap, y + rowH)
+    }
+
+    private fun currentEmojis(): List<String> =
+        if (emojiCategory == 0) {
+            Prefs.recentEmojis(context).ifEmpty { Layouts.emojis.take(24) }
+        } else Layouts.emojiCategories[emojiCategory - 1].second
+
     private fun layoutKeys() {
         placed = emptyList(); emojiRects = emptyList(); clipRects = emptyList(); clipDeleteRects = emptyList()
+        panelReturnRect = null; panelBackspaceRect = null; panelSpaceRect = null
+        categoryRects = emptyList()
         val w = width.toFloat()
         var y = toolbarH + suggestionH + gap
         if (mode == Mode.EMOJI) {
-            val cols = 8; val cw = (w - gap * (cols + 1)) / cols; val ch = rowH
-            emojiRects = Layouts.emojis.mapIndexed { i, e ->
-                val col = i % cols; val row = i / cols
-                e to RectF(gap + col * (cw + gap), y + row * (ch + gap),
-                    gap + col * (cw + gap) + cw, y + row * (ch + gap) + ch)
+            // Gboard emoji panel, same total height as typing:
+            // row 1 = category tabs (🕘 recent + categories),
+            // rows 2-4 = emoji grid (8 x 3), row 5 = bottom bar
+            // with big ⌨ ABC return (bottom-left) + ⌫ (bottom-right).
+            val tabs = listOf("🕘") + Layouts.emojiCategories.map { it.first }
+            val tw = (w - gap * (tabs.size + 1)) / tabs.size
+            categoryRects = tabs.mapIndexed { i, _ ->
+                i to RectF(gap + i * (tw + gap), y, gap + i * (tw + gap) + tw, y + rowH)
             }
+            val cols = 8; val cw = (w - gap * (cols + 1)) / cols; val ch = rowH
+            val gridY = y + rowH + gap
+            emojiRects = currentEmojis().take(24).mapIndexed { i, e ->
+                val col = i % cols; val row = i / cols
+                e to RectF(gap + col * (cw + gap), gridY + row * (ch + gap),
+                    gap + col * (cw + gap) + cw, gridY + row * (ch + gap) + ch)
+            }
+            layoutPanelBottomBar(y)
             return
         }
         if (mode == Mode.CLIPBOARD) {
-            // 5 items fit exactly in the 5-row key area: panel switch
-            // never changes total height either.
-            val itemH = rowH
-            clipRects = clipboardItems.mapIndexed { i, text ->
+            // 5 items in the first 4 row slots (slightly thinner
+            // rows), row 5 = Gboard bottom bar with ⌨ ABC return +
+            // ⌫. Panel switch never changes total height.
+            val areaH = 4 * rowH + 3 * gap
+            val itemH = (areaH - 4 * gap) / 5f
+            clipRects = clipboardItems.take(5).mapIndexed { i, text ->
                 text to RectF(gap, y + i * (itemH + gap), w - gap - dp(52f), y + i * (itemH + gap) + itemH)
             }
-            clipDeleteRects = clipboardItems.mapIndexed { i, text ->
+            clipDeleteRects = clipboardItems.take(5).mapIndexed { i, text ->
                 text to RectF(w - gap - dp(46f), y + i * (itemH + gap), w - gap, y + i * (itemH + gap) + itemH)
             }
+            layoutPanelBottomBar(y)
             return
         }
         val rows = Layouts.rowsFor(mode)
@@ -230,19 +324,26 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private fun drawToolbar(canvas: Canvas, t: KeyboardTheme) {
+        // Gboard toolbar: flat icons on the keyboard background, no
+        // boxed buttons. 🌐 language moved to the bottom row thumb
+        // zone; clipboard/emoji/size/settings stay here.
         paint.color = t.toolbarBg
         canvas.drawRect(0f, 0f, width.toFloat(), toolbarH, paint)
         val items = listOf(
-            "📋" to "clip", "😊" to "emoji", "🌐" to "lang",
+            "📋" to "clip", "😊" to "emoji",
             "A−" to "smaller", "A+" to "bigger", "⚙" to "settings"
         )
-        val bw = dp(50f); var x = gap
+        val bw = dp(52f); var x = gap
         val rects = mutableListOf<Pair<String, RectF>>()
         for ((icon, id) in items) {
-            val r = RectF(x, dp(5f), x + bw, toolbarH - dp(5f))
+            val r = RectF(x, dp(4f), x + bw, toolbarH - dp(4f))
             rects.add(id to r)
-            paint.color = t.keyBg
-            canvas.drawRoundRect(r, dp(12f), dp(12f), paint)
+            val active = (id == "emoji" && mode == Mode.EMOJI) ||
+                (id == "clip" && mode == Mode.CLIPBOARD)
+            if (active) {
+                paint.color = t.popupSelectedBg
+                canvas.drawRoundRect(r, dp(18f), dp(18f), paint)
+            }
             drawCentered(canvas, icon, r.centerX(), r.centerY(), dp(19f), t.text, bold = false)
             x += bw + gap
         }
@@ -252,7 +353,7 @@ class KeyboardView @JvmOverloads constructor(
             Mode.SYMBOLS -> "သင်္ကေတ"; Mode.EMOJI -> "Emoji"; Mode.CLIPBOARD -> "Clipboard (နောက်ဆုံး ၅ ခု)"
         }
         textPaint.textAlign = Paint.Align.RIGHT
-        drawText(canvas, label, width - dp(16f), toolbarH / 2, dp(18f), t.accent, bold = true)
+        drawText(canvas, label, width - dp(16f), toolbarH / 2, dp(16f), t.subText, bold = false)
         textPaint.textAlign = Paint.Align.CENTER
     }
 
@@ -263,15 +364,20 @@ class KeyboardView @JvmOverloads constructor(
         paint.color = t.toolbarBg
         canvas.drawRect(0f, toolbarH, width.toFloat(), toolbarH + suggestionH, paint)
         if (suggestions.isEmpty()) return
+        // Gboard style: plain centred text, thin dividers, no pills.
         val y = toolbarH
         val w = width / max(1, suggestions.size).toFloat()
         suggestionRects = suggestions.mapIndexed { i, s ->
-            s to RectF(i * w + gap, y + dp(4f), (i + 1) * w - gap, y + suggestionH - dp(4f))
+            s to RectF(i * w, y, (i + 1) * w, y + suggestionH)
         }
-        for ((s, r) in suggestionRects) {
-            paint.color = t.keySpecialBg
-            canvas.drawRoundRect(r, dp(14f), dp(14f), paint)
-            drawCentered(canvas, s, r.centerX(), r.centerY(), dp(19f), t.text, bold = true)
+        suggestionRects.forEachIndexed { i, (s, r) ->
+            if (i > 0) {
+                paint.color = t.keyBorder
+                canvas.drawRect(r.left, y + dp(10f), r.left + dp(1f),
+                    y + suggestionH - dp(10f), paint)
+            }
+            drawCentered(canvas, s, r.centerX(), r.centerY(), dp(18f), t.text,
+                bold = i == suggestions.size / 2)
         }
     }
 
@@ -290,18 +396,26 @@ class KeyboardView @JvmOverloads constructor(
             special -> t.keySpecialBg
             else -> t.keyBg
         }
-        // soft shadow
-        paint.setShadowLayer(dp(3f), 0f, dp(2f), Color.argb(90, 0, 0, 0))
-        canvas.drawRoundRect(p.rect, dp(12f), dp(12f), paint)
+        // Gboard flat key: small radius, subtle shadow + border in
+        // light themes, no heavy drop shadow.
+        paint.setShadowLayer(dp(1.5f), 0f, dp(1f), Color.argb(45, 0, 0, 0))
+        canvas.drawRoundRect(p.rect, dp(7f), dp(7f), paint)
         paint.clearShadowLayer()
-        val mainColor = t.text
+        paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f)
+        paint.color = t.keyBorder
+        canvas.drawRoundRect(p.rect, dp(7f), dp(7f), paint)
+        paint.style = Paint.Style.FILL
         val label = displayChar(p.key)
         val size = when {
-            p.key.type == KeyType.SPACE -> dp(18f)
-            label.length > 2 -> dp(16f)
-            else -> dp(23f)
+            p.key.type == KeyType.SPACE -> dp(15f)
+            label.length > 2 -> dp(15f)
+            else -> dp(22f)
         }
-        drawCentered(canvas, cleanLabel(label), p.rect.centerX(), p.rect.centerY() + dp(2f), size, mainColor, bold = true)
+        // Spacebar shows the language name small/gray, Gboard style;
+        // shift/backspace/enter glyphs are plain (not bold-heavy).
+        val mainColor = if (p.key.type == KeyType.SPACE) t.subText else t.text
+        val bold = p.key.type == KeyType.CHAR
+        drawCentered(canvas, cleanLabel(label), p.rect.centerX(), p.rect.centerY() + dp(2f), size, mainColor, bold = bold)
         // Secondary (shift/long-press) char: hidden by default so the
         // key face stays clean with only the main character centred.
         // Optional Settings toggle ("ဒုတိယအက္ခရာ ပြရန်") shows it
@@ -369,33 +483,79 @@ class KeyboardView @JvmOverloads constructor(
         }
     }
 
-    private fun drawEmoji(canvas: Canvas, t: KeyboardTheme) {
-        for ((e, r) in emojiRects) {
+    /** Gboard panel bottom bar: ⌨ ABC | Space | ⌫, big thumb targets. */
+    private fun drawPanelBottomBar(canvas: Canvas, t: KeyboardTheme) {
+        panelReturnRect?.let { r ->
+            paint.color = t.keySpecialBg
+            canvas.drawRoundRect(r, dp(7f), dp(7f), paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f)
+            paint.color = t.keyBorder
+            canvas.drawRoundRect(r, dp(7f), dp(7f), paint)
+            paint.style = Paint.Style.FILL
+            drawCentered(canvas, "⌨ ABC", r.centerX(), r.centerY(), dp(19f), t.text, bold = true)
+        }
+        panelSpaceRect?.let { r ->
             paint.color = t.keyBg
-            canvas.drawRoundRect(r, dp(12f), dp(12f), paint)
+            canvas.drawRoundRect(r, dp(7f), dp(7f), paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f)
+            paint.color = t.keyBorder
+            canvas.drawRoundRect(r, dp(7f), dp(7f), paint)
+            paint.style = Paint.Style.FILL
+            val label = if (previousMode == Mode.ENGLISH) "English" else "မြန်မာ"
+            drawCentered(canvas, label, r.centerX(), r.centerY(), dp(15f), t.subText, bold = false)
+        }
+        panelBackspaceRect?.let { r ->
+            paint.color = if (panelBackspaceRepeating) t.pressedBg else t.keySpecialBg
+            canvas.drawRoundRect(r, dp(7f), dp(7f), paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f)
+            paint.color = t.keyBorder
+            canvas.drawRoundRect(r, dp(7f), dp(7f), paint)
+            paint.style = Paint.Style.FILL
+            drawCentered(canvas, "⌫", r.centerX(), r.centerY(), dp(22f), t.text, bold = false)
+        }
+    }
+
+    private fun drawEmoji(canvas: Canvas, t: KeyboardTheme) {
+        // Category tabs (🕘 recent first), selected = soft highlight.
+        val tabs = listOf("🕘") + Layouts.emojiCategories.map { it.first }
+        for ((i, r) in categoryRects) {
+            if (i == emojiCategory) {
+                paint.color = t.popupSelectedBg
+                canvas.drawRoundRect(r, dp(18f), dp(18f), paint)
+            }
+            drawCentered(canvas, tabs[i], r.centerX(), r.centerY(), dp(22f), t.text, bold = false)
+        }
+        for ((e, r) in emojiRects) {
             drawCentered(canvas, e, r.centerX(), r.centerY(), dp(28f), t.text, bold = false)
         }
+        drawPanelBottomBar(canvas, t)
     }
 
     private fun drawClipboard(canvas: Canvas, t: KeyboardTheme) {
         if (clipboardItems.isEmpty()) {
             drawCentered(canvas, "Clipboard မှာ ဘာမှမရှိသေးပါ — စာကူးလိုက်ရင် ဒီမှာ နောက်ဆုံး ၅ ခု သိမ်းပေးမယ်",
                 width / 2f, toolbarH + suggestionH + dp(70f), dp(17f), t.subText, bold = false)
+            drawPanelBottomBar(canvas, t)
             return
         }
         textPaint.textAlign = Paint.Align.LEFT
         for ((text, r) in clipRects) {
             paint.color = t.keyBg
-            canvas.drawRoundRect(r, dp(14f), dp(14f), paint)
+            canvas.drawRoundRect(r, dp(10f), dp(10f), paint)
+            paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1f)
+            paint.color = t.keyBorder
+            canvas.drawRoundRect(r, dp(10f), dp(10f), paint)
+            paint.style = Paint.Style.FILL
             val shown = if (text.length > 42) text.take(42) + "…" else text
             drawText(canvas, shown, r.left + dp(14f), r.centerY(), dp(17f), t.text, bold = false)
         }
         textPaint.textAlign = Paint.Align.CENTER
         for ((_, r) in clipDeleteRects) {
             paint.color = t.keySpecialBg
-            canvas.drawRoundRect(r, dp(14f), dp(14f), paint)
+            canvas.drawRoundRect(r, dp(10f), dp(10f), paint)
             drawCentered(canvas, "✕", r.centerX(), r.centerY(), dp(20f), t.subText, bold = true)
         }
+        drawPanelBottomBar(canvas, t)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -403,6 +563,7 @@ class KeyboardView @JvmOverloads constructor(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = x; downY = y; downTime = System.currentTimeMillis()
+                spaceLongPressed = false
                 // toolbar / suggestions / panels first
                 toolbarRects.firstOrNull { it.second.contains(x, y) }?.let {
                     listener?.onKeyFeedback()
@@ -421,9 +582,31 @@ class KeyboardView @JvmOverloads constructor(
                 suggestionRects.firstOrNull { it.second.contains(x, y) }?.let {
                     listener?.onSuggestion(it.first); return true
                 }
+                // Panel bottom bar first (emoji + clipboard): big
+                // ⌨ ABC return bottom-left, space centre, ⌫ right.
+                if (mode == Mode.EMOJI || mode == Mode.CLIPBOARD) {
+                    if (panelReturnRect?.contains(x, y) == true) {
+                        listener?.onKeyFeedback(); returnToTyping(); return true
+                    }
+                    if (panelBackspaceRect?.contains(x, y) == true) {
+                        listener?.onKeyFeedback(); listener?.onBackspace()
+                        handler.postDelayed(panelBackspaceLongPress, 400)
+                        invalidate(); return true
+                    }
+                    if (panelSpaceRect?.contains(x, y) == true) {
+                        listener?.onKeyFeedback(); listener?.onSpace(); return true
+                    }
+                }
                 if (mode == Mode.EMOJI) {
+                    categoryRects.firstOrNull { it.second.contains(x, y) }?.let {
+                        listener?.onKeyFeedback(); emojiCategory = it.first
+                        invalidate(); return true
+                    }
                     emojiRects.firstOrNull { it.second.contains(x, y) }?.let {
+                        // Gboard: tapping emoji inserts and STAYS in
+                        // the panel; ⌨ ABC / Back returns to typing.
                         listener?.onKeyFeedback(); listener?.onChar(it.first)
+                        Prefs.addRecentEmoji(context, it.first)
                     }
                     return true
                 }
@@ -454,6 +637,9 @@ class KeyboardView @JvmOverloads constructor(
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 handler.removeCallbacks(longPressRunnable)
+                handler.removeCallbacks(panelBackspaceLongPress)
+                handler.removeCallbacks(panelBackspaceRepeat)
+                panelBackspaceRepeating = false
                 val wasRepeating = backspaceRepeating
                 backspaceRepeating = false
                 handler.removeCallbacks(backspaceRepeat)
@@ -464,6 +650,21 @@ class KeyboardView @JvmOverloads constructor(
                     // swipe-left on backspace deletes a word
                     if (p.key.type == KeyType.BACKSPACE && downX - x > dp(70f)) {
                         listener?.onDeleteWord()
+                    } else if (p.key.type == KeyType.SPACE) {
+                        // Gboard spacebar: swipe left/right or
+                        // long-press toggles language; tap = space.
+                        // (Long-press already toggled on the timer;
+                        // spaceAction keeps release from also
+                        // inserting a space.)
+                        val dxDp = (x - downX) / resources.displayMetrics.density
+                        when (GboardLogic.spaceAction(dxDp, spaceLongPressed)) {
+                            GboardLogic.SpaceAction.TOGGLE_LANGUAGE ->
+                                if (!spaceLongPressed) {
+                                    listener?.onFlushComposing(); toggleLanguage()
+                                }
+                            GboardLogic.SpaceAction.SPACE -> listener?.onSpace()
+                        }
+                        spaceLongPressed = false
                     } else if (pop != null) {
                         val ch = pop.key.popupChars.getOrNull(popupIndex) ?: pop.key.main
                         commitChar(ch)

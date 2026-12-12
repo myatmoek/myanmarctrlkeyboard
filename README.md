@@ -2,8 +2,10 @@
 
 Android Myanmar Unicode keyboard, written in **Kotlin** with
 `InputMethodService` (IME) and a custom Canvas `KeyboardView`.
-Design follows the Gboard-style layout image: dark navy background,
-rounded keys, and **one clean main character per key** — secondary
+Look and behaviour are near-identical to **Gboard**: soft Light
+(default) / Soft Dark / pastel themes, flat rounded-rectangle keys
+with small gaps and subtle borders, **one clean main character per
+key** — secondary
 shift/long-press letters and English letters are hidden by default
 (they cluttered the key face; both can be turned back on in
 Settings, and long-press popup always shows the alternatives).
@@ -20,8 +22,11 @@ Popup/preview colours are soft theme tones, never bright yellow.
   - ဆ(ဈ) တ(ဝ) န(ဣ) မ အ(ဤ) ပ က(ဥ) င သ(ဿ) စ(ဏ) ဟ(ဧ)
   - ေ(ဗ) ျ(ှ) ိ(ီ) ်(္) ါ(ွ) ့(ံ) ြ(ဲ) ု(ဒ) ူ(ဓ) း(ဂ)
   - ဖ(ဇ) ထ(ဌ) ခ(ဃ) လ(ဠ) ဘ(ယ) ည(ဉ) ာ(ဦ)
-  - Bottom: `?123` ၊ Space (မြန်မာ) ။ Enter
-- **English QWERTY** layout, language toggle (🌐 in toolbar)
+  - Bottom (Gboard): `?123` ၊ 🌐 Space (မြန်မာ) ။ ↵ — 🌐 language
+    switch is immediately left of the spacebar (thumb zone);
+    swipe or long-press the spacebar also toggles Myanmar/English
+- **English QWERTY** layout, language toggle 🌐 in the bottom row
+  next to the spacebar (also spacebar swipe / long-press)
 - **Shift**: tap once = next char shifted, double-tap = Caps Lock
 - **Long-press popup**: magnified key preview on press; long-press
   opens a rounded, soft theme-matched popup bubble (gentle slate /
@@ -42,7 +47,12 @@ Popup/preview colours are soft theme tones, never bright yellow.
   make the keyboard jump နိမ့်/မြင့် while typing; only the size
   setting (A−/A+, slider) changes the height
 - **Number/symbol page** (`?123`)
-- **Emoji panel** (😊 in toolbar) — basic emoji grid
+- **Emoji panel** (😊 in toolbar) — Gboard style: category tabs
+  (🕘 recent first), emoji grid, and a bottom bar with a big
+  **⌨ ABC** return button (bottom-left), space, and ⌫
+  (bottom-right). Tapping an emoji inserts it and stays in the
+  panel; ⌨ ABC or system Back returns to typing in one tap.
+  Clipboard panel has the same ⌨ ABC / ⌫ bottom bar.
 - **Clipboard history**: keeps the **last 5** copied items
   (persisted in SharedPreferences), 📋 toolbar panel, tap to paste,
   ✕ to delete an item. Listens for clipboard changes while the IME
@@ -50,11 +60,14 @@ Popup/preview colours are soft theme tones, never bright yellow.
 - **Word suggestions**: small built-in Burmese word list, prefix
   completion strip above the keys, tap to commit. (Simple by design —
   not a full dictionary/language model.)
-- **Themes**: Dark Navy (default, as in the design image), Light,
-  Blue, Purple — selectable in Settings, persisted
+- **Themes** (soft Gboard palettes, အရောင်မရင့်): Light (Gboard,
+  default), Dark (အရောင်ပျော့, #202124), Blue Pastel, Purple
+  Pastel — selectable in Settings, persisted. Old intense-theme
+  choices are migrated to the closest soft palette automatically.
 - **Settings**: enable/choose keyboard buttons, theme picker,
   vibration toggle, key-sound toggle, key-height slider, test field
-- Toolbar: 📋 clipboard · 😊 emoji · 🌐 language · A−/A+ size · ⚙ settings
+- Toolbar: 📋 clipboard · 😊 emoji · A−/A+ size · ⚙ settings
+  (🌐 language is in the bottom row, thumb zone)
 
 **Not included (by request):** no Zawgyi↔Unicode converter,
 no voice typing.
@@ -101,6 +114,37 @@ no voice typing.
   pending syllable first, in correct Unicode order.
 
 ## Changelog
+
+### 2026-12-12 fifth fix (Gboard ပုံစံနီးပါး)
+- **Themes အရောင်ရင့်တာ ပြင်**: အရင် Dark Navy / Blue / Purple
+  အရောင်ရင့်တွေ ဖြုတ်ပြီး Gboard အရောင်ပျော့တွေ ပြောင်းတယ် —
+  Light (Gboard, default, အဖြူကီး + မီးခိုးဖျော့နောက်ခံ),
+  Dark (အရောင်ပျော့ #202124), Blue Pastel, Purple Pastel။
+  အရင် theme ရွေးထားတာတွေကို အနီးဆုံး အရောင်ပျော့ဆီ
+  အလိုအလျောက် ပြောင်းပေးတယ်။ ကီးပုံစံ Gboard အတိုင်း
+  flat, ထောင့်ဝိုင်းသေး, ကြားကွက်သေး, border ဖျော့ဖျော့။
+- **အီမိုဂျီသုံးပြီးရင် စာရိုက်တာ ပြန်ဖော်ရခက်တာ ပြင်**:
+  Emoji panel အောက်မှာ Gboard ပုံစံ အောက်ဘားပါတယ် —
+  ဘယ်ဘက်အောက်မှာ **⌨ ABC** ခလုတ်ကြီး (တစ်ချက်နှိပ်ရင်
+  စာရိုက်ကီးဘုတ် ပြန်ရောက်), အလယ်မှာ Space, ညာဘက်မှာ ⌫။
+  အပေါ်မှာ category tab တွေ (🕘 နောက်ဆုံးသုံးထားတာ အရင်)။
+  Emoji နှိပ်ရင် ထည့်ပြီး panel မှာပဲ ဆက်နေတယ် (Gboard အတိုင်း)။
+  ဖုန်း Back ခလုတ်နှိပ်ရင်လည်း keyboard မပိတ်ဘဲ စာရိုက်တာဆီ
+  ပြန်ရောက်တယ်။ Clipboard panel မှာလည်း ⌨ ABC / ⌫ အောက်ဘား
+  အတူတူပါတယ်။ Panel အမြင့်က စာရိုက်ကီးဘုတ်နဲ့ အတူတူပဲ
+  (နိမ့်/မြင့် မဖြစ်)။
+- **မြန်မာ-အင်္ဂလိပ် ပြောင်းရတာ လက်မနဲ့ဝေးတာ ပြင်**:
+  🌐 ကို toolbar ကနေ အောက်တန်း spacebar ဘေး လက်မနားကို
+  ရွှေ့တယ် — အောက်တန်း Gboard အတိုင်း
+  `?123 | ၊ | 🌐 | Space (မြန်မာ/English) | ။ | ↵`။
+  Spacebar ကို ဘယ်/ညာ ပွတ်ဆွဲရင်၊ ကြာကြာနှိပ်ရင်လည်း
+  language ပြောင်းတယ်။ မြန်မာမှာ ၊ ။ အဓိက၊ , . ကို
+  ကြာကြာနှိပ် popup မှာရတယ်။
+- Suggestion strip ကို Gboard ပုံစံ စာသားနဲ့ မျဉ်းခွဲပဲ ပြတယ်
+  (pill အကွက်တွေ မပါတော့), အမြင့်ပုံသေက အရင်အတိုင်း။
+- Tests: အရင် 82 ခု + Gboard logic 15 ခု = **97/97 PASS**
+  (spacebar swipe/long-press, theme migration, Back panel,
+  bottom-row order)။ Main Kotlin android-35 နဲ့ compile သန့်။
 
 ### 2026-12-12 fourth fix (အမြင့် နိမ့်/မြင့် / တစ်လုံးဖျက်ပြီး ဆက်ရေးရင် မှားတာ)
 - **အော်တိုစာစီပေးရင် ကီးဘုတ် နိမ့်/မြင့်ဖြစ်တာ ပြင်**: အကြောင်းရင်းက
@@ -254,6 +298,8 @@ myanmar-keyboard/
         │   │                          suggestions, vibration/sound
 │   │   ├── MyanmarComposer.kt  သဝေထိုး-first composing engine
         │   │   ├── EnterAction.kt      Enter newline vs editor-action logic
+│   │   ├── GboardLogic.kt      Spacebar swipe/long-press, theme
+│   │   │                       migration, panel Back logic
         │   ├── KeyboardView.kt        Canvas keyboard, key preview,
         │   │                          long-press popup, panels, toolbar
         │   ├── KeyLayout.kt           Myanmar/English/symbol layouts,
@@ -274,7 +320,7 @@ myanmar-keyboard/
 - Clipboard capture depends on Android clipboard access rules:
   the IME reads the clipboard when it is shown / while active;
   background capture by other apps may be restricted by Android.
-- Emoji panel is a basic fixed grid (no categories / skin tones).
+- Emoji panel has categories + recent, but no skin tones / search.
 - No glide/swipe typing, no voice typing, no Zawgyi conversion.
 - Popup/preview rendering and key sizes should be checked on
   different screen sizes; adjust `rowH` / `dp()` values in

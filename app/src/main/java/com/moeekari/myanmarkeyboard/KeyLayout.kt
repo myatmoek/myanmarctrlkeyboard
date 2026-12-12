@@ -46,7 +46,8 @@ object Layouts {
             k("လ", "ဠ", "V"), k("ဘ", "ယ", "B"), k("ည", "ဉ", "N"), k("ာ", "ဦ", "M"),
             Key("⌫", type = KeyType.BACKSPACE, weight = 1.4f)
         ),
-        bottomRow("မြန်မာ")
+        bottomRow("မြန်မာ", comma = "၊", commaAlt = listOf(",", "။", "."),
+            period = "။", periodAlt = listOf(".", "၊", ","))
     )
 
     val englishRows: List<List<Key>> = listOf(
@@ -56,7 +57,8 @@ object Layouts {
         listOf(Key("⇧", type = KeyType.SHIFT, weight = 1.4f)) +
             "zxcvbnm".map { k(it.toString(), it.uppercaseChar().toString()) } +
             listOf(Key("⌫", type = KeyType.BACKSPACE, weight = 1.4f)),
-        bottomRow("English")
+        bottomRow("English", comma = ",", commaAlt = listOf("၊", "!", "?"),
+            period = ".", periodAlt = listOf("။", ",", "?"))
     )
 
     val symbolRows: List<List<Key>> = listOf(
@@ -66,7 +68,9 @@ object Layouts {
         listOf(Key("ABC", type = KeyType.ABC, weight = 1.4f)) +
             listOf("~","`","|","•","√","π","÷","×","=").map { k(it) } +
             listOf(Key("⌫", type = KeyType.BACKSPACE, weight = 1.4f)),
-        bottomRow("သင်္ကေတ")
+        bottomRow("သင်္ကေတ", comma = "၊", commaAlt = listOf(",", "."),
+            period = "။", periodAlt = listOf(".", ","),
+            symLabel = "ABC", symType = KeyType.ABC)
     )
 
     val emojis = listOf(
@@ -76,12 +80,41 @@ object Layouts {
         "✅","❌","⚠️","💯","🙂","😴","🤣","🥰","😇","🫡"
     )
 
-    private fun bottomRow(spaceLabel: String): List<Key> = listOf(
-        Key("?123", type = KeyType.SYM, weight = 1.5f),
-        Key("၊", type = KeyType.CHAR, weight = 0.9f),
-        Key(spaceLabel, type = KeyType.SPACE, weight = 4.2f),
-        Key("။", type = KeyType.CHAR, weight = 0.9f),
-        Key("⏎", type = KeyType.ENTER, weight = 1.5f)
+    /** Gboard-style emoji categories: tab icon -> emojis (24 max shown). */
+    val emojiCategories: List<Pair<String, List<String>>> = listOf(
+        "😀" to listOf("😀","😂","🤣","😊","🙂","😍","😘","🥰","😎","😇",
+            "🤔","😴","😢","😭","😡","🫡","😅","😉","😋","😌","😏","🙄","😬","🤗"),
+        "👍" to listOf("👍","👎","🙏","👏","💪","👌","✌️","🤞","👋","🫶",
+            "👀","🧠","👂","👃","👄","🦶","🙌","👐","🤲","✋","🖐️","☝️","👆","👇"),
+        "❤️" to listOf("❤️","💙","💛","💚","💜","🧡","🖤","🤍","💔","💕",
+            "💞","💓","💗","💖","💘","💝","🔥","✨","⭐","🌟","💫","⚡","☀️","🌙"),
+        "🎉" to listOf("🎉","🎊","🎁","🎂","🌸","🌺","🌻","🌹","🍀","🎵",
+            "🎶","📱","💻","📷","✈️","🚗","🏠","💰","💎","🏆","🥇","🎯","🧸","🎈"),
+        "🍚" to listOf("🍚","🍜","🍞","🍰","☕","🍵","🥤","🍺","🍎","🍌",
+            "🍇","🍓","🥭","🌶️","🍗","🍔","🍕","🍟","🍦","🍫","🍬","🥚","🧀","🥗"),
+        "⚽" to listOf("⚽","🏀","🎾","🏸","🏓","🥊","🏋️","🚴","🏊","🎣",
+            "♟️","🎲","🃏","🎮","🎤","🎸","🎹","📚","✏️","📌","✅","❌","⚠️","💯")
+    )
+
+    /**
+     * Gboard bottom row (thumb zone): ?123 | , | 🌐 | Space | . | Enter.
+     * 🌐 language switch is immediately left of the spacebar so the
+     * thumb reaches it without going to the toolbar
+     * (မြန်မာ-အင်္ဂလိပ် ပြောင်းရတာ လက်မနဲ့ဝေးတယ်). Spacebar shows
+     * the language name; swipe/long-press on it also toggles.
+     * Myanmar keeps ၊ / ။ primary, ASCII punctuation on long-press.
+     */
+    private fun bottomRow(
+        spaceLabel: String, comma: String, commaAlt: List<String>,
+        period: String, periodAlt: List<String>,
+        symLabel: String = "?123", symType: KeyType = KeyType.SYM
+    ): List<Key> = listOf(
+        Key(symLabel, type = symType, weight = 1.35f),
+        Key(comma, type = KeyType.CHAR, weight = 0.8f, alternatives = commaAlt),
+        Key("🌐", type = KeyType.LANG, weight = 0.9f),
+        Key(spaceLabel, type = KeyType.SPACE, weight = 3.7f),
+        Key(period, type = KeyType.CHAR, weight = 0.8f, alternatives = periodAlt),
+        Key("↵", type = KeyType.ENTER, weight = 1.35f)
     )
 
     fun rowsFor(mode: Mode): List<List<Key>> = when (mode) {
@@ -99,39 +132,80 @@ data class KeyboardTheme(
     val popupBg: Int,
     /** Gentle highlight for the selected popup item / pressed key. */
     val popupSelectedBg: Int,
-    val pressedBg: Int
+    val pressedBg: Int,
+    /** Subtle key border (Gboard light theme); transparent-ish on dark. */
+    val keyBorder: Int
 )
 
 object Themes {
-    // Accents are muted (soft gold / slate) — the old saturated gold
-    // (255,201,84) as a full popup/pressed fill was dizzying
-    // (အဝါရောင်ကြီးက မျက်စိမူးစေတယ်). Popup surfaces match each
-    // theme; selection is a gentle slate/blue/lavender highlight.
+    // Gboard-like SOFT palettes (fifth fix: themes အရောင်ရင့်တယ်).
+    // Old Dark Navy / saturated Blue / Purple are gone. New order:
+    // [Gboard Light (default), Soft Dark, Blue Pastel, Purple Pastel].
+    // Stored legacy indices are mapped in Prefs.themeIndex via
+    // GboardLogic.mapLegacyThemeIndex, so nobody keeps intense colours.
     val all = listOf(
-        KeyboardTheme("Dark Navy", Color.rgb(24,26,38), Color.rgb(52,56,78), Color.rgb(70,76,105),
-            Color.WHITE, Color.rgb(160,170,200), Color.rgb(196,174,132), Color.rgb(32,35,52),
-            popupBg = Color.rgb(62,68,96), popupSelectedBg = Color.rgb(92,102,142),
-            pressedBg = Color.rgb(82,88,118)),
-        KeyboardTheme("Light", Color.rgb(238,240,245), Color.WHITE, Color.rgb(210,215,228),
-            Color.rgb(30,32,44), Color.rgb(110,118,140), Color.rgb(146,118,72), Color.rgb(226,230,240),
-            popupBg = Color.WHITE, popupSelectedBg = Color.rgb(205,216,238),
-            pressedBg = Color.rgb(218,224,238)),
-        KeyboardTheme("Blue", Color.rgb(13,38,76), Color.rgb(28,66,120), Color.rgb(40,88,150),
-            Color.WHITE, Color.rgb(170,205,255), Color.rgb(188,172,138), Color.rgb(18,50,96),
-            popupBg = Color.rgb(34,78,132), popupSelectedBg = Color.rgb(66,114,174),
-            pressedBg = Color.rgb(54,104,164)),
-        KeyboardTheme("Purple", Color.rgb(42,20,72), Color.rgb(76,42,120), Color.rgb(98,58,148),
-            Color.WHITE, Color.rgb(215,195,255), Color.rgb(198,178,140), Color.rgb(54,28,90),
-            popupBg = Color.rgb(88,54,132), popupSelectedBg = Color.rgb(126,92,172),
-            pressedBg = Color.rgb(112,76,158))
+        // Gboard Light: #F1F3F4 bg, white keys, #DADCE0 borders,
+        // special keys light gray, text #202124.
+        KeyboardTheme("Light (Gboard)", Color.rgb(241,243,244), Color.WHITE,
+            Color.rgb(218,220,224), Color.rgb(32,33,36), Color.rgb(95,99,104),
+            Color.rgb(26,115,232), Color.rgb(241,243,244),
+            popupBg = Color.WHITE, popupSelectedBg = Color.rgb(211,227,253),
+            pressedBg = Color.rgb(218,220,224), keyBorder = Color.rgb(218,220,224)),
+        // Soft Dark: Gboard dark #202124 bg, #303134 keys — not pitch
+        // black, not saturated navy.
+        KeyboardTheme("Dark (အရောင်ပျော့)", Color.rgb(32,33,36), Color.rgb(48,49,52),
+            Color.rgb(40,42,45), Color.rgb(232,234,237), Color.rgb(154,160,166),
+            Color.rgb(138,180,248), Color.rgb(32,33,36),
+            popupBg = Color.rgb(48,49,52), popupSelectedBg = Color.rgb(60,74,99),
+            pressedBg = Color.rgb(60,64,67), keyBorder = Color.rgb(60,64,67)),
+        // Blue Pastel: pale blue bg, white keys.
+        KeyboardTheme("Blue Pastel", Color.rgb(232,240,254), Color.WHITE,
+            Color.rgb(210,227,252), Color.rgb(32,33,36), Color.rgb(95,99,104),
+            Color.rgb(26,115,232), Color.rgb(232,240,254),
+            popupBg = Color.WHITE, popupSelectedBg = Color.rgb(210,227,252),
+            pressedBg = Color.rgb(210,227,252), keyBorder = Color.rgb(199,215,245)),
+        // Purple Pastel: pale lavender bg, white keys.
+        KeyboardTheme("Purple Pastel", Color.rgb(243,232,253), Color.WHITE,
+            Color.rgb(233,216,253), Color.rgb(32,33,36), Color.rgb(95,99,104),
+            Color.rgb(147,52,230), Color.rgb(243,232,253),
+            popupBg = Color.WHITE, popupSelectedBg = Color.rgb(233,216,253),
+            pressedBg = Color.rgb(233,216,253), keyBorder = Color.rgb(220,199,245))
     )
 }
 
 object Prefs {
     private const val NAME = "moe_ekari_keyboard"
-    fun themeIndex(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getInt("theme", 0)
+    /**
+     * Theme index in the NEW soft order [Light, Soft Dark, Blue
+     * Pastel, Purple Pastel]; default 0 = Gboard Light. A stored
+     * legacy index (old intense themes) is migrated once via
+     * GboardLogic.mapLegacyThemeIndex and re-saved, so existing
+     * users land on the closest soft palette automatically.
+     */
+    fun themeIndex(c: Context): Int {
+        val p = c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+        if (!p.contains("theme")) return 0
+        val stored = p.getInt("theme", 0)
+        if (p.getBoolean("theme_v2", false)) return stored.coerceIn(0, Themes.all.lastIndex)
+        val mapped = GboardLogic.mapLegacyThemeIndex(stored)
+        p.edit().putInt("theme", mapped).putBoolean("theme_v2", true).apply()
+        return mapped
+    }
     fun setThemeIndex(c: Context, v: Int) =
-        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putInt("theme", v).apply()
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+            .putInt("theme", v.coerceIn(0, Themes.all.lastIndex))
+            .putBoolean("theme_v2", true).apply()
+
+    /** Recent emojis, most recent first, max 24 (Gboard 🕘 tab). */
+    fun recentEmojis(c: Context): List<String> =
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE)
+            .getString("recent_emojis", "").orEmpty()
+            .split("\u0001").filter { it.isNotEmpty() }
+    fun addRecentEmoji(c: Context, emoji: String) {
+        val next = (listOf(emoji) + recentEmojis(c).filter { it != emoji }).take(24)
+        c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit()
+            .putString("recent_emojis", next.joinToString("\u0001")).apply()
+    }
     fun vibration(c: Context) = c.getSharedPreferences(NAME, Context.MODE_PRIVATE).getBoolean("vibration", true)
     fun setVibration(c: Context, v: Boolean) =
         c.getSharedPreferences(NAME, Context.MODE_PRIVATE).edit().putBoolean("vibration", v).apply()

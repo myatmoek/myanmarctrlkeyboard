@@ -211,5 +211,42 @@ fun main() {
     val sm2 = Sim(); sm2.type("ေ","က"); sm2.commitRaw("😀"); sm2.type("က")
     check("fix4-emoji-boundary", sm2.editorText, "ကေ😀က")
 
+    // ---- 2026-12-12 fifth fix: Gboard-style logic ----
+    // Spacebar: tap = space, swipe/long-press = language toggle.
+    check("fix5-space-tap",
+        GboardLogic.spaceAction(0f, false).name, "SPACE")
+    check("fix5-space-small-drift",
+        GboardLogic.spaceAction(20f, false).name, "SPACE")
+    check("fix5-space-swipe-right",
+        GboardLogic.spaceAction(60f, false).name, "TOGGLE_LANGUAGE")
+    check("fix5-space-swipe-left",
+        GboardLogic.spaceAction(-60f, false).name, "TOGGLE_LANGUAGE")
+    check("fix5-space-long-press",
+        GboardLogic.spaceAction(0f, true).name, "TOGGLE_LANGUAGE")
+    check("fix5-toggle-mm-en",
+        GboardLogic.toggledIsMyanmar(true).toString(), "false")
+    check("fix5-toggle-en-mm",
+        GboardLogic.toggledIsMyanmar(false).toString(), "true")
+    // Legacy intense themes map to soft palettes.
+    check("fix5-theme-darknavy-softdark",
+        GboardLogic.mapLegacyThemeIndex(0).toString(), "1")
+    check("fix5-theme-light-light",
+        GboardLogic.mapLegacyThemeIndex(1).toString(), "0")
+    check("fix5-theme-blue-pastel",
+        GboardLogic.mapLegacyThemeIndex(2).toString(), "2")
+    check("fix5-theme-purple-pastel",
+        GboardLogic.mapLegacyThemeIndex(3).toString(), "3")
+    // Back in panels returns to typing; in typing it does not.
+    check("fix5-back-emoji",
+        GboardLogic.backReturnsToTyping("EMOJI").toString(), "true")
+    check("fix5-back-clipboard",
+        GboardLogic.backReturnsToTyping("CLIPBOARD").toString(), "true")
+    check("fix5-back-typing",
+        GboardLogic.backReturnsToTyping("MYANMAR").toString(), "false")
+    // Bottom row: LANG immediately left of SPACE, ENTER far right.
+    check("fix5-bottom-row-order",
+        GboardLogic.bottomRowOrder.joinToString(","),
+        "SYM_OR_ABC,COMMA,LANG,SPACE,PERIOD,ENTER")
+
     println("ALL PASS ($passCount checks)")
 }
