@@ -248,5 +248,49 @@ fun main() {
         GboardLogic.bottomRowOrder.joinToString(","),
         "SYM_OR_ABC,COMMA,LANG,SPACE,PERIOD,ENTER")
 
+    // ---- 2026-12-13 fix: ကလေး — ေ after a bare onset ----
+    // Visual order က + ေ + လ + း: ေ belongs to လ, not bare က.
+    checkCodepoints("fix6-kalay-visual", typeAll("က","ေ","လ","း"),
+        listOf(0x1000, 0x101C, 0x1031, 0x1038))
+    // Logical order က + လ + ေ + း gives the same stored text.
+    checkCodepoints("fix6-kalay-logical", typeAll("က","လ","ေ","း"),
+        listOf(0x1000, 0x101C, 0x1031, 0x1038))
+    // အ + ေ + မ = အမေ, အ + ေ + ဖ = အဖေ (ေ to following onset)
+    checkCodepoints("fix6-amay", typeAll("အ","ေ","မ"),
+        listOf(0x1021, 0x1019, 0x1031))
+    checkCodepoints("fix6-aphay", typeAll("အ","ေ","ဖ"),
+        listOf(0x1021, 0x1016, 0x1031))
+    // Next key tone / end: ေ stays with the previous onset.
+    checkCodepoints("fix6-kay-tone", typeAll("က","ေ","း"),
+        listOf(0x1000, 0x1031, 0x1038))
+    check("fix6-kay-flush", typeAll("က","ေ"), "ကေ")
+    val c6 = MyanmarComposer(); c6.input("က"); c6.input("ေ")
+    check("fix6-kay-composing", c6.composingText, "ကေ")
+    check("fix6-kay-flush-direct", c6.flush(), "ကေ")
+    // က + ေ + လ = ကလေ (no tone yet)
+    checkCodepoints("fix6-kalay-no-tone", typeAll("က","ေ","လ"),
+        listOf(0x1000, 0x101C, 0x1031))
+    // Delete း, retype း — composing and flushed/adopted.
+    val c7 = MyanmarComposer()
+    for (ch in listOf("က","ေ","လ","း")) c7.input(ch)
+    check("fix6-kalay-composing", c7.composingText, "ကလေး")
+    check("fix6-kalay-bs", c7.backspace()?.composing ?: "null", "ကလေ")
+    c7.input("း")
+    checkCodepoints("fix6-kalay-retype", c7.composingText,
+        listOf(0x1000, 0x101C, 0x1031, 0x1038))
+    val s6 = Sim(); s6.type("က","ေ","လ","း"); s6.flush(); s6.backspace()
+    check("fix6-kalay-flushed-bs", s6.editorText, "ကလေ")
+    s6.type("း")
+    checkCodepoints("fix6-kalay-flushed-retype", s6.editorText,
+        listOf(0x1000, 0x101C, 0x1031, 0x1038))
+    // Neighbors: following consonant + ် is a final, ေ stays on က.
+    checkCodepoints("fix6-kayin-final", typeAll("က","ေ","င","်"),
+        listOf(0x1000, 0x1031, 0x1004, 0x103A))
+    // မေမေ resync: logical text adopts (identity) and keeps typing.
+    check("fix6-adopt-maymay", MyanmarComposer().adopt("မေမေ").toString(), "true")
+    val s7 = Sim(); s7.committed = "မေမေ"; s7.type("း")
+    check("fix6-maymay-then-tone", s7.editorText, "မေမေး")
+    check("fix6-adopt-kalay", MyanmarComposer().adopt("ကလေး").toString(), "true")
+
     println("ALL PASS ($passCount checks)")
 }

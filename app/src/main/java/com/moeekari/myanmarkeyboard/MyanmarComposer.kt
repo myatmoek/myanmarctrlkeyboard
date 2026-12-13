@@ -13,6 +13,8 @@ package com.moeekari.myanmarkeyboard
  *   အ + ံ + ု (+ း)             = အုံ (အုံး) (အ ု ံ း)
  *   ေ + က = ကေ ၊ ေ + က + ျ = ကျေ ၊ ေ + က + ြ + ာ = ကြော
  *   ေ + မ + ွ + ှ + း = မွှေး ၊ က + ေ = ကေ (consonant-first)
+ *   က + ေ + လ + း = ကလေး (က လ ေ း) — visual order: the ေ
+ *   belongs to လ, not to the bare က before it (see below).
  *
  * Syllable-aware rules (2026-12-12 second fix):
  *  - A consonant followed by asat (်) is the FINAL consonant of the
@@ -23,6 +25,18 @@ package com.moeekari.myanmarkeyboard
  *    ပြင်ပေး); it is not absorbed into the finished syllable.
  *  - Anusvara (ံ) typed before a vowel sign is stored after it
  *    (အ + ံ + ု = အုံ, stored အ ု ံ).
+ *
+ * Bare-onset rule (2026-12-13 fix — ကလေး): ေ typed after a bare
+ * onset (consonant with no vowel yet, e.g. က + ေ) is ambiguous
+ * until the next key. If the next key is a consonant ONSET, the ေ
+ * belongs to that following consonant as a new syllable
+ * (က + ေ + လ + း = ကလေး, အ + ေ + မ = အမေ) — visual writing
+ * order wins. If the next key is a tone/vowel, or the segment
+ * ends/flushes, the ေ stays with the previous onset
+ * (က + ေ = ကေ, က + ေ + း = ကေး). A following consonant + ် is
+ * a final consonant, not an onset, so က + ေ + င + ် = ကေင်
+ * keeps the ေ on က. A syllable that already has ေ never gives
+ * it up (ေ + မ + ေ + မ = မေမေ).
  *  - Stored order per syllable: onset (+ ္ + stacked, kinzi
  *    င + ် + ္ + ဂ) → medials (ျ ြ ွ ှ) → ေ → vowel signs
  *    (ိ ီ ု ူ ဲ ာ ါ) → ံ → final consonant + ် → tones (့ း).
@@ -102,9 +116,40 @@ class MyanmarComposer {
     fun adopt(text: String): Boolean {
         if (text.isEmpty() || text.any { !isMyanmarSyllableChar(it) }) return false
         val loaded = text.map { it.toString() }
-        if (render(loaded) != text) return false
-        tokens.clear(); tokens.addAll(loaded)
+        if (render(loaded) == text) {
+            tokens.clear(); tokens.addAll(loaded)
+            return true
+        }
+        // Stored text is logical order, tapped tokens are visual
+        // order, and the bare-onset rule reads them differently:
+        // logical မေမေ (မ ေ မ ေ) re-parsed as taps would give
+        // မမေေ. Retry with each ေ moved before its onset
+        // (ေမ ေမ), which renders back to exactly မေမေ. Only used
+        // when the as-is load is not an identity, so backspace
+        // token semantics for ordinary words are unchanged, and
+        // adoption still never alters the user's text.
+        val visual = eBeforeOnset(loaded)
+        if (render(visual) != text) return false
+        tokens.clear(); tokens.addAll(visual)
         return true
+    }
+
+    /** Move each ေ before the onset (+ medials) it follows. */
+    private fun eBeforeOnset(loaded: List<String>): List<String> {
+        val out = mutableListOf<String>()
+        for (tok in loaded) {
+            if (tok[0] == E_VOWEL && out.isNotEmpty() &&
+                (isConsonant(out.last()[0]) || out.last()[0] in MEDIALS)
+            ) {
+                var at = out.lastIndex
+                while (at >= 0 && out[at][0] in MEDIALS) at--
+                if (at >= 0 && isConsonant(out[at][0])) {
+                    out.add(at, tok); continue
+                }
+            }
+            out.add(tok)
+        }
+        return out
     }
 
     /**
@@ -177,12 +222,29 @@ class MyanmarComposer {
         for ((i, tok) in toks.withIndex()) {
             val c = tok[0]
             val next = toks.getOrNull(i + 1)?.get(0)
+            val afterNext = toks.getOrNull(i + 2)?.get(0)
             when {
                 c == E_VOWEL -> {
                     val s = cur()
                     when {
                         // ေ first: pending for the coming onset.
                         s.onset == null -> { s.eVowel = true; s.raw.add(c) }
+                        // Bare onset + ေ + consonant onset: the ေ
+                        // belongs to the FOLLOWING consonant
+                        // (က+ေ+လ+း = ကလေး, အ+ေ+မ = အမေ), not to
+                        // the bare syllable before it. Guards: a
+                        // following consonant + ် is a final, not an
+                        // onset (က+ေ+င+် = ကေင် keeps ေ on က), and
+                        // a pending virama means the next consonant
+                        // is stacked into this syllable (က+္+ေ+က =
+                        // က္ကေ). Tone/vowel/end after ေ falls through
+                        // to the assign-below case (ကေး, ကေ flush).
+                        !s.eVowel && s.vowels.isEmpty() &&
+                            s.finalConsonant == null && !s.closed &&
+                            !s.viramaPending &&
+                            next != null && isConsonant(next) &&
+                            afterNext != ASAT ->
+                            newSyllable().also { it.eVowel = true; it.raw.add(c) }
                         // Consonant-first က + ေ: belongs to this syllable
                         // only if it has no ေ/vowel/final/tone yet.
                         !s.eVowel && s.vowels.isEmpty() &&
